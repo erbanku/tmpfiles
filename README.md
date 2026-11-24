@@ -20,8 +20,9 @@ Telegram starts after both secrets exist on the Worker:
 
 ```sh
 pnpm wrangler secret put TELEGRAM_BOT_TOKEN
-pnpm wrangler secret put TELEGRAM_WEBHOOK_SECRET
-TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... pnpm telegram:setup
+TELEGRAM_BOT_TOKEN=... pnpm telegram:sync
 ```
+
+`pnpm telegram:sync` generates `TELEGRAM_WEBHOOK_SECRET` without a trailing newline, uploads it, and registers `https://tmpfiles.erbanku.com/telegram/webhook`.
 
 Copy `.dev.vars.example` to `.dev.vars` for local bot tests. Do not commit `.dev.vars`.

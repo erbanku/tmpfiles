@@ -145,7 +145,10 @@ app.get("/dl/:id/:name", async (c) => {
   return new Response(object.body, { headers });
 });
 
-app.post("/telegram/webhook", (c) => handleTelegram(c.req.raw, c.env, originOf(c.req.raw)));
+app.post("/telegram/webhook", (c) => {
+  const linkOrigin = c.env.PUBLIC_ORIGIN?.trim() || originOf(c.req.raw);
+  return handleTelegram(c.req.raw, c.env, linkOrigin);
+});
 
 function stored(request: Request, row: { id: string; name: string; size: number; expires_at: number }, deleteToken: string, seconds: number) {
   const links = fileUrls(originOf(request), row, deleteToken);

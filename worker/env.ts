@@ -1,6 +1,7 @@
 export type AppEnv = Env & {
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
+  PUBLIC_ORIGIN?: string;
 };
 
 export type FileRow = {

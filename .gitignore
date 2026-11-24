@@ -5,5 +5,6 @@ dist
 .dev.vars.*
 !.dev.vars.example
 .vscode
+.cursor
 *.log
 .DS_Store

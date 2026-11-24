@@ -50,8 +50,8 @@ export async function botUsername(env: AppEnv): Promise<string | undefined> {
 export async function handleTelegram(request: Request, env: AppEnv, origin: string): Promise<Response> {
   const token = env.TELEGRAM_BOT_TOKEN;
   if (!token) return new Response("Telegram bot is not configured", { status: 503 });
-  const expected = env.TELEGRAM_WEBHOOK_SECRET;
-  const provided = request.headers.get("x-telegram-bot-api-secret-token") ?? "";
+  const expected = env.TELEGRAM_WEBHOOK_SECRET?.trim();
+  const provided = (request.headers.get("x-telegram-bot-api-secret-token") ?? "").trim();
   if (expected && !(await secretsMatch(provided, expected))) {
     return new Response("Unauthorized", { status: 401 });
   }

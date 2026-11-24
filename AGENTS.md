@@ -14,6 +14,8 @@ Temporary file host. Default lifetime is 4 hours (`14400` seconds). Callers can 
 - Custom domain `tmpfiles.erbanku.com`
 - Cron `*/15 * * * *` deletes expired objects
 - Secrets, not in git: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`
+- Telegram webhook: `https://tmpfiles.erbanku.com/telegram/webhook`; `PUBLIC_ORIGIN` in `wrangler.jsonc` matches that host; `workers_dev` is off
+- `pnpm telegram:sync` uploads a clean webhook secret and calls `scripts/telegram-setup.mjs`
 - `pnpm cf-typegen` regenerates `worker-configuration.d.ts` after binding changes. That file is gitignored.
 
 ## Routes

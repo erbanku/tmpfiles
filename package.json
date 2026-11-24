@@ -17,7 +17,8 @@
     "test": "vitest run",
     "cf-typegen": "wrangler types",
     "d1:local": "wrangler d1 migrations apply DB --local",
-    "telegram:setup": "node scripts/telegram-setup.mjs"
+    "telegram:setup": "node scripts/telegram-setup.mjs",
+    "telegram:sync": "node scripts/telegram-secret-sync.mjs"
   },
   "dependencies": {
     "hono": "4.13.21",
