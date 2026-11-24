@@ -1,0 +1,44 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tmpfiles",
+  "main": "worker/index.ts",
+  "account_id": "36cc5642d2d603e7486c6345407d2550",
+  "compatibility_date": "2026-11-24",
+  "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/dl/*", "/telegram", "/telegram/*"]
+  },
+  "routes": [
+    {
+      "pattern": "tmpfiles.erbanku.com",
+      "custom_domain": true
+    }
+  ],
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tmpfiles",
+      "database_id": "7d0d0473-2532-458f-8f93-4de07611d463",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "tmpfiles"
+    }
+  ]
+}
