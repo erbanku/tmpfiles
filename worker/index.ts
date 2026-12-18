@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { parseExpire } from "../src/lib/expire";
-import { MAX_BYTES } from "../src/lib/limits";
+import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES } from "../src/lib/limits";
 import { safeName } from "../src/lib/name";
 import type { AppEnv, FileRow } from "./env";
 import {
@@ -30,7 +30,7 @@ app.get("/api/v1/health", async (c) => {
   const username = await botUsername(c.env).catch(() => undefined);
   return json({
     ok: true,
-    expire_default: 4 * 60 * 60,
+    expire_default: DEFAULT_EXPIRE_SECONDS,
     max_bytes: MAX_BYTES,
     bot: username ? { configured: true, username } : { configured: false },
   });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { navigate } from "./App";
 import { formatDuration, formatRemaining, parseExpire } from "./lib/expire";
-import { formatBytes, formatWhen } from "./lib/format";
+import { curlDownloadCommand, formatBytes, formatWhen } from "./lib/format";
 import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES, PRESETS } from "./lib/limits";
 
 type Mode = "file" | "link";
@@ -146,11 +146,11 @@ export function Home() {
   return (
     <div className="space-y-8">
       <section>
-        <h1 className="max-w-xl font-serif text-5xl leading-tight text-ink sm:text-6xl">
+        <h1 className="font-serif leading-tight tracking-tight whitespace-nowrap text-ink text-[clamp(1.05rem,5.4vw,3.75rem)]">
           Leave a file. Take a link.
         </h1>
-        <p className="mt-4 max-w-xl text-lg text-muted">
-          It is deleted after {formatDuration(seconds)} unless you pick another time. The usual choice is 4 hours.
+        <p className="mt-4 max-w-3xl text-lg text-muted">
+          It is deleted after {formatDuration(seconds)} unless you pick another time. The usual choice is 15 minutes.
         </p>
       </section>
 
@@ -377,6 +377,13 @@ function Result({ item, now }: { item: UploadData; now: number }) {
             onCopy={() => void copy("Direct", item.download)}
             copied={copied === "Direct"}
           />
+          <Field
+            label="curl"
+            value={curlDownloadCommand(item.name, item.download)}
+            onCopy={() => void copy("curl", curlDownloadCommand(item.name, item.download))}
+            copied={copied === "curl"}
+            wrap
+          />
           <div className="flex flex-wrap gap-3 pt-1">
             <button type="button" className="rounded-full bg-pine px-4 py-2 text-sm text-paper" onClick={() => navigate(pagePath(item))}>
               Open page
@@ -398,18 +405,26 @@ function Field({
   value,
   onCopy,
   copied,
+  wrap = false,
 }: {
   label: string;
   value: string;
   onCopy: () => void;
   copied: boolean;
+  wrap?: boolean;
 }) {
   return (
     <div>
       <div className="text-xs tracking-[0.12em] text-muted uppercase">{label}</div>
-      <div className="mt-1 flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-xl bg-paper px-3 py-2 text-xs text-ink">{value}</code>
-        <button type="button" className="shrink-0 text-sm text-pine" onClick={onCopy}>
+      <div className="mt-1 flex items-start gap-2">
+        <code
+          className={`min-w-0 flex-1 rounded-xl bg-paper px-3 py-2 text-xs text-ink ${
+            wrap ? "whitespace-pre-wrap break-all" : "truncate"
+          }`}
+        >
+          {value}
+        </code>
+        <button type="button" className="shrink-0 py-2 text-sm text-pine" onClick={onCopy}>
           {copied ? "Copied" : "Copy"}
         </button>
       </div>

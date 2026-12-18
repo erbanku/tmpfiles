@@ -2,7 +2,7 @@
 
 ## What this is
 
-Temporary file host. Default lifetime is 4 hours (`14400` seconds). Callers can set 60 to 604800 seconds, or a duration such as `30m`, `12h`, or `2d`.
+Temporary file host. Default lifetime is 15 minutes (`900` seconds). Callers can set 60 to 604800 seconds, or a duration such as `30m`, `12h`, or `2d`. The home page offers a 15 minute preset and selects it on load. A successful upload shows `curl -fsSL -o '<name>' '<download url>'`.
 
 ## Runtime
 
@@ -29,4 +29,4 @@ Temporary file host. Default lifetime is 4 hours (`14400` seconds). Callers can 
 
 ## Last updated
 
-11/24/2026
+12/18/2026
