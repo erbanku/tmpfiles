@@ -36,7 +36,7 @@ export function App() {
     );
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col px-5 py-6 sm:px-8">
+    <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-5 py-6 sm:px-8">
       <header className="flex items-center justify-between gap-4">
         <a
           href="/"

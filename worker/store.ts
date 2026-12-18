@@ -1,4 +1,4 @@
-import { UPLOADS_PER_HOUR } from "../src/lib/limits";
+import { DEFAULT_EXPIRE_SECONDS, UPLOADS_PER_HOUR } from "../src/lib/limits";
 import type { AppEnv, FileRow } from "./env";
 import { randomId, sha256Hex } from "./secret";
 
@@ -151,7 +151,7 @@ export async function telegramExpire(env: AppEnv, userId: string): Promise<numbe
   const row = await env.DB.prepare("SELECT expire_seconds FROM tg_prefs WHERE user_id = ?")
     .bind(userId)
     .first<{ expire_seconds: number }>();
-  return row?.expire_seconds ?? 4 * 60 * 60;
+  return row?.expire_seconds ?? DEFAULT_EXPIRE_SECONDS;
 }
 
 export async function setTelegramExpire(env: AppEnv, userId: string, seconds: number): Promise<void> {

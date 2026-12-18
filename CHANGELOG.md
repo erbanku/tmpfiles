@@ -1,6 +1,12 @@
 # Changelogs for tmpfiles
 > Created and Maintained by @erbanku and fellow AI agents
 
+## 12/18/2026
+
+- Home page is wider so "Leave a file. Take a link." stays on one line.
+- Default lifetime is 15 minutes, and the lifetime row starts with a 15 min preset.
+- A successful upload shows a curl command that saves the file under its original name.
+
 ## 11/24/2026
 
 - Temporary file host with a 4 hour default lifetime and a manual duration or clock time.

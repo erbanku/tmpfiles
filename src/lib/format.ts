@@ -1,3 +1,11 @@
+export function curlDownloadCommand(name: string, url: string): string {
+  return `curl -fsSL -o ${shellSingleQuote(name)} ${shellSingleQuote(url)}`;
+}
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
 export function formatBytes(size: number): string {
   if (!Number.isFinite(size) || size <= 0) return "Unknown size";
   if (size < 1024) return `${size} B`;
