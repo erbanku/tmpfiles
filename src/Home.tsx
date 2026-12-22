@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "./App";
 import { formatDuration, formatRemaining, parseExpire } from "./lib/expire";
 import { curlDownloadCommand, formatBytes, formatWhen } from "./lib/format";
@@ -117,34 +117,35 @@ export function Home() {
   async function submit(picked?: File, pasted?: string) {
     const active = picked ?? file;
     const target = pasted ?? link;
+    const isFile = picked ? true : mode === "file";
     setError("");
     setResult(null);
     if (expiryError) {
       setError(expiryError);
       return;
     }
-    if (mode === "file" && !active) {
+    if (isFile && !active) {
       setError("Choose a file first.");
       return;
     }
-    if (mode === "file" && active && active.size > MAX_BYTES) {
+    if (isFile && active && active.size > MAX_BYTES) {
       setError("Files must be 1 GB or smaller.");
       return;
     }
-    if (mode === "link" && !target.trim()) {
+    if (!isFile && !target.trim()) {
       setError("Paste a link first.");
       return;
     }
 
     const body = new FormData();
     body.set("expire", String(seconds));
-    if (mode === "file" && active) body.set("file", active);
-    if (mode === "link") body.set("url", target.trim());
+    if (isFile && active) body.set("file", active);
+    if (!isFile) body.set("url", target.trim());
 
     setProgress(0);
     try {
       const data =
-        mode === "file" && active && active.size > MULTIPART_THRESHOLD
+        isFile && active && active.size > MULTIPART_THRESHOLD
           ? await uploadChunked(active, seconds, setProgress)
           : await upload(body, setProgress);
       setResult(data);
@@ -159,6 +160,27 @@ export function Home() {
       setProgress(null);
     }
   }
+
+  const submitRef = useRef(submit);
+  const progressRef = useRef(progress);
+
+  useEffect(() => {
+    submitRef.current = submit;
+    progressRef.current = progress;
+  });
+
+  useEffect(() => {
+    function onPaste(event: ClipboardEvent) {
+      const pasted = firstClipboardFile(event.clipboardData);
+      if (!pasted || progressRef.current !== null) return;
+      event.preventDefault();
+      setMode("file");
+      setFile(pasted);
+      void submitRef.current(pasted);
+    }
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
 
   return (
     <div className="space-y-8">
@@ -213,7 +235,7 @@ export function Home() {
             />
             <span className="font-serif text-2xl text-ink">{file ? file.name : "Drop a file here"}</span>
             <span className="mt-2 text-sm text-muted">
-              {file ? formatBytes(file.size) : "or choose one from this device. 1 GB at most."}
+              {file ? formatBytes(file.size) : "or choose one from this device, or paste with Ctrl+V / ⌘V. 1 GB at most."}
             </span>
           </label>
         ) : (
@@ -639,6 +661,37 @@ function readRecent(): Recent[] {
   } catch {
     return [];
   }
+}
+
+const PASTE_EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+  "image/svg+xml": "svg",
+  "text/plain": "txt",
+};
+
+function normalizePastedFile(file: File): File {
+  const named = file.name.trim()
+    ? file
+    : new File([file], `paste.${PASTE_EXTENSIONS[file.type] ?? "bin"}`, { type: file.type, lastModified: file.lastModified });
+  const stamp = Math.floor(Date.now() / 1000);
+  const dot = named.name.lastIndexOf(".");
+  const stamped = dot > 0 ? `${named.name.slice(0, dot)}-${stamp}${named.name.slice(dot)}` : `${named.name}-${stamp}`;
+  return new File([named], stamped, { type: named.type, lastModified: named.lastModified });
+}
+
+function firstClipboardFile(data: DataTransfer | null): File | null {
+  if (!data) return null;
+  if (data.files.length > 0) return normalizePastedFile(data.files[0]);
+  for (const item of data.items) {
+    if (item.kind !== "file") continue;
+    const pasted = item.getAsFile();
+    if (pasted) return normalizePastedFile(pasted);
+  }
+  return null;
 }
 
 function pagePath(item: UploadData): string {
