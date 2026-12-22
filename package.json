@@ -18,12 +18,15 @@
     "cf-typegen": "wrangler types",
     "d1:local": "wrangler d1 migrations apply DB --local",
     "telegram:setup": "node scripts/telegram-setup.mjs",
-    "telegram:sync": "node scripts/telegram-secret-sync.mjs"
+    "telegram:sync": "node scripts/telegram-secret-sync.mjs",
+    "deploy:work": "pnpm build && node scripts/deploy-work.mjs",
+    "deploy:all": "pnpm build && wrangler deploy && node scripts/deploy-work.mjs"
   },
   "dependencies": {
     "hono": "4.13.21",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "uqr": "0.1.2"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.70.1",

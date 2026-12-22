@@ -1,3 +1,5 @@
+import { ORIGIN } from "./lib/host";
+
 export function Docs() {
   return (
     <article className="space-y-8 text-ink">
@@ -7,30 +9,33 @@ export function Docs() {
       </header>
       <section>
         <h2 className="font-serif text-2xl">Upload</h2>
-        <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl -F "file=@notes.pdf" https://tmpfiles.erbanku.com/api/v1/upload`}</pre>
+        <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl ${ORIGIN}/api/v1/upload/ --upload-file notes.pdf`}</pre>
         <p className="mt-3 text-sm text-muted">
-          That keeps the file for 15 minutes. Pass <code>expire</code> in seconds, from 60 to 604800.
+          That keeps the file for 15 minutes, or 2 hours for curl and wget uploads without an <code>expire</code>. Pass <code>expire</code> in seconds, from 60 to 604800. The trailing slash lets curl carry the file name on the path. Multipart works too: <code>-F "file=@notes.pdf"</code> in any field name.
         </p>
         <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl -F "file=@notes.pdf" -F "expire=7200" \\
-  https://tmpfiles.erbanku.com/api/v1/upload`}</pre>
+  ${ORIGIN}/api/v1/upload`}</pre>
       </section>
       <section>
         <h2 className="font-serif text-2xl">Response</h2>
+        <p className="mt-2 text-sm text-muted">
+          curl and wget get a plain text reply. Send <code>accept: application/json</code> or add <code>?json</code> for this json:
+        </p>
         <pre className="mt-3 overflow-x-auto rounded-2xl bg-paper-deep px-4 py-4 text-sm">{`{
   "status": "success",
   "data": {
-    "url": "https://tmpfiles.erbanku.com/{id}/{name}",
-    "download": "https://tmpfiles.erbanku.com/dl/{id}/{name}",
+    "url": "${ORIGIN}/{id}/{name}",
+    "download": "${ORIGIN}/dl/{id}/{name}",
     "expires": "2026-11-24T12:15:00.000Z",
     "expires_in": 900,
-    "delete_url": "https://tmpfiles.erbanku.com/api/v1/files/{id}?token=..."
+    "delete_url": "${ORIGIN}/api/v1/files/{id}?token=..."
   }
 }`}</pre>
       </section>
       <section>
         <h2 className="font-serif text-2xl">A link instead of a file</h2>
         <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl -F "url=https://example.com/diagram.png" -F "expire=1h" \\
-  https://tmpfiles.erbanku.com/api/v1/upload`}</pre>
+  ${ORIGIN}/api/v1/upload`}</pre>
         <p className="mt-3 text-sm text-muted">
           <code>expire</code> may also be <code>30m</code>, <code>12h</code>, <code>2d</code>, or a clock time. Private addresses are refused.
         </p>

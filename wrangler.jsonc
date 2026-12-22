@@ -43,5 +43,27 @@
       "binding": "BUCKET",
       "bucket_name": "tmpfiles"
     }
-  ]
+  ],
+  "env": {
+    "work": {
+      "account_id": "ef0cf0444da02f9c13301f843273c25e",
+      "vars": {
+        "PUBLIC_ORIGIN": "https://tmpfiles.voltbox.dev"
+      },
+      "routes": [
+        {
+          "pattern": "tmpfiles.voltbox.dev",
+          "custom_domain": true
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "tmpfiles",
+          "database_id": "fd87a949-d5de-4474-a4fd-1d797f105f00",
+          "migrations_dir": "migrations"
+        }
+      ]
+    }
+  }
 }

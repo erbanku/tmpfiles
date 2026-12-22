@@ -1,11 +1,14 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { parseExpire } from "../src/lib/expire";
+import { formatDuration } from "../src/lib/expire";
+import { curlDownloadCommand, formatBytes } from "../src/lib/format";
 import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES } from "../src/lib/limits";
 import { safeName } from "../src/lib/name";
 import type { AppEnv, FileRow } from "./env";
 import {
   bodyWithLength,
+  expireFor,
+  isCli,
   clientIp,
   contentDisposition,
   error,
@@ -16,6 +19,7 @@ import {
 } from "./http";
 import { hashMatches, randomToken } from "./secret";
 import { consumeRateLimit, deleteFile, ensureSchema, getFile, insertFile, purgeExpired } from "./store";
+import { registerMultipart } from "./multipart";
 import { botUsername, handleTelegram } from "./telegram";
 
 const app = new Hono<{ Bindings: AppEnv }>();
@@ -36,9 +40,66 @@ app.get("/api/v1/health", async (c) => {
   });
 });
 
+async function rawUpload(c: {
+  req: { raw: Request; param: (key: string) => string | undefined; query: (key: string) => string | undefined; header: (key: string) => string | undefined };
+  env: AppEnv;
+}) {
+  if (!(await consumeRateLimit(c.env, `ip:${clientIp(c.req.raw)}`))) {
+    return error("That address has uploaded 60 files this hour.", 429);
+  }
+  const url = new URL(c.req.raw.url);
+  const expire = expireFor(c.req.query("expire") ?? undefined, c.req.raw);
+  if ("error" in expire) return error(expire.error, 400);
+  const length = Number(c.req.header("content-length") ?? "0");
+  if (length > MAX_BYTES) return error("Files must be 1 GB or smaller.", 413);
+  if (!c.req.raw.body) return error("That file is empty.", 400);
+
+  let nameFromPath: string | undefined;
+  try {
+    nameFromPath = c.req.param("name");
+  } catch {
+    nameFromPath = undefined;
+  }
+  const nameFromQuery = url.searchParams.get("name");
+  const nameFromHeader = c.req.header("x-file-name");
+  const rawName = nameFromPath || nameFromQuery || nameFromHeader || "file";
+
+  try {
+    const payload = await bodyWithLength(c.req.raw.body, length);
+    const deleteToken = randomToken();
+    const row = await insertFile(c.env, {
+      name: safeName(decodeURIComponent(rawName)),
+      size: payload.size,
+      contentType: c.req.header("content-type")?.split(";")[0]?.trim() || "application/octet-stream",
+      source: "web",
+      expiresAt: Date.now() + expire.seconds * 1000,
+      deleteToken,
+      body: payload.body,
+    });
+    if (row.size <= 0) {
+      await deleteFile(c.env, row.id);
+      return error("That file is empty.", 400);
+    }
+    return stored(c.req.raw, row, deleteToken, expire.seconds);
+  } catch (cause) {
+    console.log(JSON.stringify({ event: "upload_failed", message: cause instanceof Error ? cause.message : "unknown" }));
+    return error(publicMessage(cause), 400);
+  }
+}
+
+app.put("/api/v1/upload", (c) => rawUpload(c));
+app.put("/api/v1/upload/:name", (c) => rawUpload(c));
+app.post("/api/v1/upload/raw", (c) => rawUpload(c));
+app.post("/api/v1/upload/raw/:name", (c) => rawUpload(c));
+
 app.post("/api/v1/upload", async (c) => {
   if (!(await consumeRateLimit(c.env, `ip:${clientIp(c.req.raw)}`))) {
     return error("That address has uploaded 60 files this hour.", 429);
+  }
+
+  const contentType = c.req.header("content-type") ?? "";
+  if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
+    return rawUpload(c);
   }
 
   let form: FormData;
@@ -48,14 +109,28 @@ app.post("/api/v1/upload", async (c) => {
     return error("Send the file as multipart form data.", 400);
   }
 
-  const expire = parseExpire(form.get("expire"));
+  const field = (name: string) => {
+    for (const [key, value] of form.entries()) {
+      if (key.toLowerCase() === name) return value;
+    }
+    return null;
+  };
+  const expire = expireFor(field("expire") as string | null, c.req.raw);
   if ("error" in expire) return error(expire.error, 400);
 
   try {
-    const file = form.get("file");
-    const link = form.get("url");
+    let file = field("file");
+    if (!(file instanceof File)) {
+      for (const [key, value] of form.entries()) {
+        if (!["url", "expire"].includes(key.toLowerCase()) && value instanceof File && value.size > 0) {
+          file = value;
+          break;
+        }
+      }
+    }
+    const link = field("url");
     if (file instanceof File && file.size > 0) {
-      if (file.size > MAX_BYTES) return error("Files must be 100 MB or smaller.", 413);
+      if (file.size > MAX_BYTES) return error("Files must be 1 GB or smaller.", 413);
       const deleteToken = randomToken();
       const row = await insertFile(c.env, {
         name: safeName(file.name),
@@ -74,7 +149,6 @@ app.post("/api/v1/upload", async (c) => {
       const sourceName = filenameFromUrl(link, remote.headers.get("content-disposition"));
       const declared = Number(remote.headers.get("content-length") ?? "0");
       const payload = await bodyWithLength(remote.body ?? new ReadableStream(), declared);
-      if (payload.size <= 0) return error("That link returned an empty file.", 400);
       const deleteToken = randomToken();
       const row = await insertFile(c.env, {
         name: sourceName,
@@ -85,6 +159,10 @@ app.post("/api/v1/upload", async (c) => {
         deleteToken,
         body: payload.body,
       });
+      if (row.size <= 0) {
+        await deleteFile(c.env, row.id);
+        return error("That link returned an empty file.", 400);
+      }
       return stored(c.req.raw, row, deleteToken, expire.seconds);
     }
 
@@ -145,27 +223,46 @@ app.get("/dl/:id/:name", async (c) => {
   return new Response(object.body, { headers });
 });
 
+registerMultipart(app, stored);
+
 app.post("/telegram/webhook", (c) => {
   const linkOrigin = c.env.PUBLIC_ORIGIN?.trim() || originOf(c.req.raw);
   return handleTelegram(c.req.raw, c.env, linkOrigin);
 });
 
+function wantsJson(request: Request): boolean {
+  const accept = request.headers.get("accept") ?? "";
+  return accept.includes("application/json") || new URL(request.url).searchParams.has("json");
+}
+
 function stored(request: Request, row: { id: string; name: string; size: number; expires_at: number }, deleteToken: string, seconds: number) {
   const links = fileUrls(originOf(request), row, deleteToken);
-  return json(
-    {
-      status: "success",
-      data: {
-        ...links,
-        id: row.id,
-        name: row.name,
-        size: row.size,
-        expires: new Date(row.expires_at).toISOString(),
-        expires_in: seconds,
-      },
-    },
-    201,
-  );
+  const data = {
+    ...links,
+    id: row.id,
+    name: row.name,
+    size: row.size,
+    expires: new Date(row.expires_at).toISOString(),
+    expires_in: seconds,
+  };
+  if (isCli(request) && !wantsJson(request)) {
+    const expiresAt = new Date(row.expires_at).toISOString().replace("T", " ").slice(0, 19);
+    const lines = [
+      `${row.name} · ${formatBytes(row.size)} · keeps for ${formatDuration(seconds)} (until ${expiresAt} UTC)`,
+      "",
+      `page      ${links.url}`,
+      `download  ${links.download}`,
+      `curl      ${curlDownloadCommand(row.name, links.download)}`,
+      `delete    curl -X DELETE '${links.delete_url}'`,
+      "",
+      "add -H 'accept: application/json' for the json reply",
+    ];
+    return new Response(`${lines.join("\n")}\n`, {
+      status: 201,
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+  return json({ status: "success", data }, 201);
 }
 
 async function liveFile(env: AppEnv, id: string): Promise<FileRow | Response> {
@@ -200,7 +297,7 @@ function filenameFromUrl(raw: string, disposition: string | null): string {
 }
 
 function publicMessage(cause: unknown): string {
-  if (cause instanceof Error && /file|link|minute|days|100 MB|private|redirect|empty|http/i.test(cause.message)) {
+  if (cause instanceof Error && /file|link|minute|days|GB|private|redirect|empty|http/i.test(cause.message)) {
     return cause.message;
   }
   return "The upload did not finish.";

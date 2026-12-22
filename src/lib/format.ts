@@ -23,5 +23,6 @@ export function formatWhen(ms: number): string {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
+    hourCycle: "h23",
   }).format(new Date(ms));
 }

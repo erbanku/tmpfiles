@@ -78,12 +78,33 @@ export async function insertFile(
   },
 ): Promise<FileRow> {
   const id = await uniqueId(env);
+  try {
+    const written = await env.BUCKET.put(`files/${id}`, input.body, {
+      httpMetadata: { contentType: input.contentType || "application/octet-stream" },
+    });
+    if (!input.size) input = { ...input, size: written.size };
+    return await insertRow(env, id, input);
+  } catch (error) {
+    await env.BUCKET.delete(`files/${id}`).catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function insertRow(
+  env: AppEnv,
+  id: string,
+  input: {
+    name: string;
+    size: number;
+    contentType: string;
+    source: string;
+    expiresAt: number;
+    deleteToken: string;
+  },
+): Promise<FileRow> {
   const deleteTokenHash = await sha256Hex(input.deleteToken);
   const createdAt = Date.now();
   try {
-    await env.BUCKET.put(`files/${id}`, input.body, {
-      httpMetadata: { contentType: input.contentType || "application/octet-stream" },
-    });
     await env.DB.prepare(
       `INSERT INTO files (id, name, size, content_type, created_at, expires_at, delete_token_hash, source, downloads)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
@@ -117,7 +138,7 @@ export async function insertFile(
   };
 }
 
-async function uniqueId(env: AppEnv): Promise<string> {
+export async function uniqueId(env: AppEnv): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const id = randomId();
     const existing = await env.DB.prepare("SELECT id FROM files WHERE id = ?").bind(id).first();

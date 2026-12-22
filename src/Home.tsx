@@ -3,6 +3,8 @@ import { navigate } from "./App";
 import { formatDuration, formatRemaining, parseExpire } from "./lib/expire";
 import { curlDownloadCommand, formatBytes, formatWhen } from "./lib/format";
 import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES, PRESETS } from "./lib/limits";
+import { ORIGIN } from "./lib/host";
+import { renderSVG } from "uqr";
 
 type Mode = "file" | "link";
 type Custom = "duration" | "clock";
@@ -42,6 +44,15 @@ export function Home() {
   const [recent, setRecent] = useState<Recent[]>(() => readRecent());
   const [health, setHealth] = useState<Health | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [copiedCurl, setCopiedCurl] = useState(false);
+
+  const curlCommand = `curl ${ORIGIN}/api/v1/upload/ --upload-file example.pdf`;
+
+  async function copyCurl() {
+    await navigator.clipboard.writeText(curlCommand);
+    setCopiedCurl(true);
+    window.setTimeout(() => setCopiedCurl(false), 1500);
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -103,39 +114,45 @@ export function Home() {
     if ("seconds" in parsed) setSeconds(parsed.seconds);
   }
 
-  async function submit() {
+  async function submit(picked?: File, pasted?: string) {
+    const active = picked ?? file;
+    const target = pasted ?? link;
     setError("");
     setResult(null);
     if (expiryError) {
       setError(expiryError);
       return;
     }
-    if (mode === "file" && !file) {
+    if (mode === "file" && !active) {
       setError("Choose a file first.");
       return;
     }
-    if (mode === "file" && file && file.size > MAX_BYTES) {
-      setError("Files must be 100 MB or smaller.");
+    if (mode === "file" && active && active.size > MAX_BYTES) {
+      setError("Files must be 1 GB or smaller.");
       return;
     }
-    if (mode === "link" && !link.trim()) {
+    if (mode === "link" && !target.trim()) {
       setError("Paste a link first.");
       return;
     }
 
     const body = new FormData();
     body.set("expire", String(seconds));
-    if (mode === "file" && file) body.set("file", file);
-    if (mode === "link") body.set("url", link.trim());
+    if (mode === "file" && active) body.set("file", active);
+    if (mode === "link") body.set("url", target.trim());
 
     setProgress(0);
     try {
-      const data = await upload(body, setProgress);
+      const data =
+        mode === "file" && active && active.size > MULTIPART_THRESHOLD
+          ? await uploadChunked(active, seconds, setProgress)
+          : await upload(body, setProgress);
       setResult(data);
       const next = [data, ...recent.filter((item) => item.id !== data.id)].slice(0, 6);
       setRecent(next);
       localStorage.setItem(RECENT_KEY, JSON.stringify(next));
       setFile(null);
+      setLink("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The upload did not finish.");
     } finally {
@@ -150,7 +167,7 @@ export function Home() {
           Leave a file. Take a link.
         </h1>
         <p className="mt-4 max-w-3xl text-lg text-muted">
-          It is deleted after {formatDuration(seconds)} unless you pick another time. The usual choice is 15 minutes.
+          It is deleted after {formatDuration(seconds)} unless you pick another time.
         </p>
       </section>
 
@@ -178,17 +195,25 @@ export function Home() {
               event.preventDefault();
               setDragOver(false);
               const dropped = event.dataTransfer.files[0];
-              if (dropped) setFile(dropped);
+              if (dropped) {
+                setFile(dropped);
+                void submit(dropped);
+              }
             }}
           >
             <input
               className="sr-only"
               type="file"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              onChange={(event) => {
+                const picked = event.target.files?.[0] ?? null;
+                event.target.value = "";
+                setFile(picked);
+                if (picked) void submit(picked);
+              }}
             />
             <span className="font-serif text-2xl text-ink">{file ? file.name : "Drop a file here"}</span>
             <span className="mt-2 text-sm text-muted">
-              {file ? formatBytes(file.size) : "or choose one from this device. 100 MB at most."}
+              {file ? formatBytes(file.size) : "or choose one from this device. 1 GB at most."}
             </span>
           </label>
         ) : (
@@ -199,6 +224,16 @@ export function Home() {
               value={link}
               placeholder="https://example.com/notes.pdf"
               onChange={(event) => setLink(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void submit();
+              }}
+              onPaste={(event) => {
+                const text = event.clipboardData.getData("text").trim();
+                if (/^https?:\/\/\S+$/.test(text)) {
+                  setLink(text);
+                  void submit(undefined, text);
+                }
+              }}
             />
           </label>
         )}
@@ -287,17 +322,24 @@ export function Home() {
           </div>
         ) : null}
 
-        <button
-          type="button"
-          className="mt-5 w-full rounded-2xl bg-pine px-4 py-3 text-paper disabled:opacity-60 sm:w-auto"
-          disabled={progress !== null}
-          onClick={() => void submit()}
-        >
-          {progress !== null ? "Working" : "Upload"}
-        </button>
       </section>
 
-      {result ? <Result item={result} now={now} /> : null}
+      {result ? (
+        <Result item={result} now={now} />
+      ) : (
+        <div className="flex items-center gap-3 rounded-2xl bg-ink px-4 py-3">
+          <code className="min-w-0 flex-1 truncate text-sm text-paper">{curlCommand}</code>
+          <button
+            type="button"
+            aria-label="Copy curl command"
+            title={copiedCurl ? "Copied" : "Copy curl command"}
+            className="shrink-0 text-paper/80 transition hover:text-paper"
+            onClick={() => void copyCurl()}
+          >
+            {copiedCurl ? <CheckIcon /> : <CopyIcon />}
+          </button>
+        </div>
+      )}
 
       <section className="grid gap-6 sm:grid-cols-2">
         <article>
@@ -350,6 +392,7 @@ function Result({ item, now }: { item: UploadData; now: number }) {
   async function copy(label: string, value: string) {
     await navigator.clipboard.writeText(value);
     setCopied(label);
+    window.setTimeout(() => setCopied((current) => (current === label ? "" : current)), 1500);
   }
 
   async function remove() {
@@ -364,10 +407,25 @@ function Result({ item, now }: { item: UploadData; now: number }) {
 
   return (
     <section className="rounded-3xl border border-line bg-card p-5">
-      <h2 className="font-serif text-3xl">{removed ? "Deleted" : item.name}</h2>
-      <p className="mt-1 text-sm text-muted">
-        {formatBytes(item.size)} · {removed ? "Removed now" : `${formatRemaining(left)} left`}
-      </p>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="font-serif text-3xl break-words">{removed ? "Deleted" : item.name}</h2>
+          <p className="mt-1 text-sm text-muted">
+            {formatBytes(item.size)} · {removed ? "Removed now" : `${formatRemaining(left)} left`}
+          </p>
+        </div>
+        {removed ? null : (
+          <div
+            title="Scan to open on a phone"
+            className="shrink-0 rounded-xl bg-paper p-1.5 [&_svg]:block [&_svg]:h-24 [&_svg]:w-24"
+            dangerouslySetInnerHTML={{
+              __html: renderSVG(item.url, { ecc: "L", border: 0 })
+                .replace('fill="white"', 'fill="#fbf8f2"')
+                .replace('fill="black"', 'fill="#1c1915"'),
+            }}
+          />
+        )}
+      </div>
       {removed ? null : (
         <div className="mt-4 space-y-3">
           <Field label="Page" value={item.url} onCopy={() => void copy("Page", item.url)} copied={copied === "Page"} />
@@ -389,7 +447,7 @@ function Result({ item, now }: { item: UploadData; now: number }) {
               Open page
             </button>
             {item.delete_url ? (
-              <button type="button" className="rounded-full border border-line px-4 py-2 text-sm" onClick={() => void remove()}>
+              <button type="button" className="rounded-full border border-danger/50 px-4 py-2 text-sm text-danger" onClick={() => void remove()}>
                 Delete now
               </button>
             ) : null}
@@ -416,16 +474,22 @@ function Field({
   return (
     <div>
       <div className="text-xs tracking-[0.12em] text-muted uppercase">{label}</div>
-      <div className="mt-1 flex items-start gap-2">
+      <div className="mt-1 flex items-center gap-2 rounded-xl bg-paper px-3 py-2">
         <code
-          className={`min-w-0 flex-1 rounded-xl bg-paper px-3 py-2 text-xs text-ink ${
+          className={`min-w-0 flex-1 text-xs text-ink ${
             wrap ? "whitespace-pre-wrap break-all" : "truncate"
           }`}
         >
           {value}
         </code>
-        <button type="button" className="shrink-0 py-2 text-sm text-pine" onClick={onCopy}>
-          {copied ? "Copied" : "Copy"}
+        <button
+          type="button"
+          aria-label={`Copy ${label}`}
+          title={copied ? "Copied" : `Copy ${label}`}
+          className="shrink-0 text-pine transition hover:text-pine-deep"
+          onClick={onCopy}
+        >
+          {copied ? <CheckIcon /> : <CopyIcon />}
         </button>
       </div>
     </div>
@@ -442,6 +506,88 @@ function Choice({ active, onClick, children }: { active: boolean; onClick: () =>
       {children}
     </button>
   );
+}
+
+const MULTIPART_THRESHOLD = 90 * 1024 * 1024;
+
+async function uploadChunked(file: File, expireSeconds: number, onProgress: (value: number) => void): Promise<UploadData> {
+  const startResponse = await fetch("/api/v1/upload/multipart/start", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: file.name, size: file.size, content_type: file.type, expire: expireSeconds }),
+  });
+  const startPayload = (await startResponse.json()) as {
+    error?: string;
+    data?: { id: string; upload_id: string; part_size: number; token: string };
+  };
+  if (!startResponse.ok || !startPayload.data) {
+    throw new Error(startPayload.error || "The upload did not start.");
+  }
+  const { id, upload_id: uploadId, part_size: partSize, token } = startPayload.data;
+
+  const count = Math.ceil(file.size / partSize);
+  const loaded = new Array<number>(count).fill(0);
+  const report = () => onProgress(Math.min(99, Math.round((loaded.reduce((sum, n) => sum + n, 0) / file.size) * 100)));
+  const parts: { part_number: number; etag: string }[] = [];
+
+  try {
+    for (let index = 0; index < count; index += 1) {
+      const blob = file.slice(index * partSize, (index + 1) * partSize);
+      const etag = await uploadPart(id, uploadId, index + 1, blob, (bytes) => {
+        loaded[index] = bytes;
+        report();
+      });
+      loaded[index] = blob.size;
+      parts.push({ part_number: index + 1, etag });
+      report();
+    }
+  } catch (cause) {
+    await fetch(`/api/v1/upload/multipart/${id}/abort`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ upload_id: uploadId }),
+    }).catch(() => undefined);
+    throw cause;
+  }
+
+  onProgress(100);
+  const doneResponse = await fetch(`/api/v1/upload/multipart/${id}/complete`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      upload_id: uploadId,
+      parts,
+      name: file.name,
+      content_type: file.type,
+      expire: expireSeconds,
+      token,
+    }),
+  });
+  const donePayload = (await doneResponse.json()) as { error?: string; data?: UploadData };
+  if (!doneResponse.ok || !donePayload.data) {
+    throw new Error(donePayload.error || "The upload did not finish.");
+  }
+  return donePayload.data;
+}
+
+function uploadPart(id: string, uploadId: string, partNumber: number, blob: Blob, onBytes: (loaded: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `/api/v1/upload/multipart/${id}/part?upload_id=${encodeURIComponent(uploadId)}&part=${partNumber}`);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onBytes(event.loaded);
+    };
+    request.onerror = () => reject(new Error("The network dropped the upload."));
+    request.onload = () => {
+      const payload = JSON.parse(request.responseText || "{}") as { error?: string; data?: { etag?: string } };
+      if (request.status >= 200 && request.status < 300 && payload.data?.etag) {
+        resolve(payload.data.etag);
+        return;
+      }
+      reject(new Error(payload.error || "A part of the file did not upload."));
+    };
+    request.send(blob);
+  });
 }
 
 function upload(body: FormData, onProgress: (value: number) => void): Promise<UploadData> {
@@ -466,6 +612,24 @@ function upload(body: FormData, onProgress: (value: number) => void): Promise<Up
     };
     request.send(body);
   });
+}
+
+
+function CopyIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
 }
 
 function readRecent(): Recent[] {

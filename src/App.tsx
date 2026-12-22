@@ -3,6 +3,7 @@ import { Docs } from "./Docs";
 import { FilePage } from "./FilePage";
 import { Home } from "./Home";
 import { Terms } from "./Terms";
+import { HOST } from "./lib/host";
 
 export function navigate(to: string) {
   window.history.pushState({}, "", to);
@@ -46,19 +47,17 @@ export function App() {
             navigate("/");
           }}
         >
-          <span className="font-serif text-3xl italic tracking-tight text-ink">tmpfiles</span>
-          <span className="mt-0.5 block text-xs tracking-[0.14em] text-muted uppercase">
-            tmpfiles.erbanku.com
-          </span>
+          <span className="font-serif text-5xl italic tracking-tight text-ink">tmpfiles</span>
         </a>
         <nav className="flex gap-4 text-sm text-muted">
           <NavLink href="/docs">API</NavLink>
           <NavLink href="/terms">Terms</NavLink>
         </nav>
       </header>
-      <main className="flex-1 py-10">{page}</main>
-      <footer className="pb-4 text-sm text-muted">
-        Files leave on their own. Nothing here asks for an account.
+      <main className="flex-1 pt-3 pb-10">{page}</main>
+      <footer className="flex items-baseline justify-between gap-4 pb-4 text-sm text-muted">
+        <span>Files leave on their own — nothing here asks for an account. Made with ♥ by Ryan.</span>
+        <span className="shrink-0 lowercase">{HOST}</span>
       </footer>
     </div>
   );

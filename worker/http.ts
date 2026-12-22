@@ -1,4 +1,5 @@
 import { MAX_BYTES } from "../src/lib/limits";
+import { parseExpire } from "../src/lib/expire";
 import { asciiFilename } from "../src/lib/name";
 import type { FileRow } from "./env";
 
@@ -94,7 +95,7 @@ export async function readPublicUrl(raw: string): Promise<Response> {
       throw new Error("The link did not return a file.");
     }
     const declared = Number(response.headers.get("content-length") ?? "0");
-    if (declared > MAX_BYTES) throw new Error("Files must be 100 MB or smaller.");
+    if (declared > MAX_BYTES) throw new Error("Files must be 1 GB or smaller.");
     return response;
   }
   throw new Error("The link redirected too many times.");
@@ -105,28 +106,32 @@ export async function bodyWithLength(
   declared: number,
   maxBytes = MAX_BYTES,
 ): Promise<{ body: ReadableStream | ArrayBuffer; size: number }> {
-  if (declared > maxBytes) throw new Error("Files must be 100 MB or smaller.");
+  if (declared > maxBytes) throw new Error("Files must be 1 GB or smaller.");
   if (declared > 0) {
     const fixed = new FixedLengthStream(declared);
     const piping = body.pipeTo(fixed.writable);
     piping.catch(() => undefined);
     return { body: fixed.readable, size: declared };
   }
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
   let received = 0;
-  for (;;) {
-    const next = await reader.read();
-    if (next.done) break;
-    received += next.value.byteLength;
-    if (received > maxBytes) throw new Error("Files must be 100 MB or smaller.");
-    chunks.push(next.value);
-  }
-  const bytes = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { body: bytes.buffer, size: received };
+  const counting = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+      if (received > maxBytes) {
+        controller.error(new Error("Files must be 1 GB or smaller."));
+        return;
+      }
+      controller.enqueue(chunk);
+    },
+  });
+  return { body: body.pipeThrough(counting), size: 0 };
+}
+
+export function isCli(request: Request): boolean {
+  return /^(curl|wget|httpie|aria2)/i.test(request.headers.get("user-agent") ?? "");
+}
+
+export function expireFor(input: unknown, request: Request) {
+  const empty = input === undefined || input === null || input === "";
+  return parseExpire(empty && isCli(request) ? 7200 : input);
 }
