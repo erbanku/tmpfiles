@@ -1,6 +1,6 @@
 import { DEFAULT_EXPIRE_SECONDS, UPLOADS_PER_HOUR } from "../src/lib/limits";
 import type { AppEnv, FileRow } from "./env";
-import { randomId, sha256Hex } from "./secret";
+import { sha256Hex } from "./secret";
 
 let schemaReady: Promise<void> | undefined;
 
@@ -139,10 +139,12 @@ export async function insertRow(
 }
 
 export async function uniqueId(env: AppEnv): Promise<string> {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const id = randomId();
+  let candidate = Date.now();
+  for (let attempt = 0; attempt < 1000; attempt += 1) {
+    const id = String(candidate);
     const existing = await env.DB.prepare("SELECT id FROM files WHERE id = ?").bind(id).first();
     if (!existing) return id;
+    candidate += 1;
   }
   throw new Error("Could not allocate a file id");
 }

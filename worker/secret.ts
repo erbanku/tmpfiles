@@ -29,15 +29,6 @@ function timingSafeEqual(left: ArrayBuffer, right: ArrayBuffer): boolean {
   return subtle.timingSafeEqual(left, right);
 }
 
-export function randomId(length = 12): string {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  const bytes = new Uint8Array(length);
-  crypto.getRandomValues(bytes);
-  let out = "";
-  for (const byte of bytes) out += alphabet[byte % alphabet.length];
-  return out;
-}
-
 export function randomToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
