@@ -5,8 +5,8 @@ import { formatDuration, parseExpire } from "./expire";
 const NOW = Date.parse("2026-11-24T12:00:00.000Z");
 
 describe("parseExpire", () => {
-  it("defaults empty input to 15 minutes", () => {
-    expect(DEFAULT_EXPIRE_SECONDS).toBe(15 * 60);
+  it("defaults empty input to 1 hour", () => {
+    expect(DEFAULT_EXPIRE_SECONDS).toBe(60 * 60);
     expect(parseExpire(undefined, NOW)).toEqual({ seconds: DEFAULT_EXPIRE_SECONDS });
     expect(parseExpire("", NOW)).toEqual({ seconds: DEFAULT_EXPIRE_SECONDS });
     expect(parseExpire(" default ", NOW)).toEqual({ seconds: DEFAULT_EXPIRE_SECONDS });

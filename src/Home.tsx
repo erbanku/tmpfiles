@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "./App";
 import { formatDuration, formatRemaining, parseExpire } from "./lib/expire";
 import { curlDownloadCommand, formatBytes, formatWhen } from "./lib/format";
-import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES, PRESETS } from "./lib/limits";
+import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES, MAX_FILES, PRESETS } from "./lib/limits";
 import { ORIGIN } from "./lib/host";
 import { renderSVG } from "uqr";
 
@@ -30,7 +30,8 @@ const RECENT_KEY = "tmpfiles.recent";
 
 export function Home() {
   const [mode, setMode] = useState<Mode>("file");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [current, setCurrent] = useState(0);
   const [link, setLink] = useState("");
   const [seconds, setSeconds] = useState(DEFAULT_EXPIRE_SECONDS);
   const [custom, setCustom] = useState<Custom | null>(null);
@@ -40,7 +41,7 @@ export function Home() {
   const [dragOver, setDragOver] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<UploadData | null>(null);
+  const [results, setResults] = useState<UploadData[]>([]);
   const [recent, setRecent] = useState<Recent[]>(() => readRecent());
   const [health, setHealth] = useState<Health | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -82,6 +83,7 @@ export function Home() {
   }, [amount, clock, custom, unit]);
 
   const removesAt = now + seconds * 1000;
+  const bot = health?.bot?.configured ? health.bot.username : undefined;
 
   function applyPreset(next: number) {
     setCustom(null);
@@ -114,22 +116,28 @@ export function Home() {
     if ("seconds" in parsed) setSeconds(parsed.seconds);
   }
 
-  async function submit(picked?: File, pasted?: string) {
-    const active = picked ?? file;
+  async function submit(picked?: File[], pasted?: string) {
+    if (progress !== null) return;
+    const active = picked ?? files;
     const target = pasted ?? link;
     const isFile = picked ? true : mode === "file";
     setError("");
-    setResult(null);
+    setResults([]);
     if (expiryError) {
       setError(expiryError);
       return;
     }
-    if (isFile && !active) {
+    if (isFile && active.length === 0) {
       setError("Choose a file first.");
       return;
     }
-    if (isFile && active && active.size > MAX_BYTES) {
-      setError("Files must be 1 GB or smaller.");
+    if (isFile && active.length > MAX_FILES) {
+      setError(`Choose ${MAX_FILES} files at most.`);
+      return;
+    }
+    const oversized = isFile ? active.filter((item) => item.size > MAX_BYTES) : [];
+    if (oversized.length) {
+      setError(`Files must be 1 GB or smaller: ${oversized.map((item) => item.name).join(", ")}`);
       return;
     }
     if (!isFile && !target.trim()) {
@@ -137,45 +145,44 @@ export function Home() {
       return;
     }
 
-    const body = new FormData();
-    body.set("expire", String(seconds));
-    if (isFile && active) body.set("file", active);
-    if (!isFile) body.set("url", target.trim());
-
-    setProgress(0);
-    try {
-      const data =
-        isFile && active && active.size > MULTIPART_THRESHOLD
-          ? await uploadChunked(active, seconds, setProgress)
-          : await upload(body, setProgress);
-      setResult(data);
-      const next = [data, ...recent.filter((item) => item.id !== data.id)].slice(0, 6);
-      setRecent(next);
-      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-      setFile(null);
-      setLink("");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The upload did not finish.");
-    } finally {
-      setProgress(null);
+    setFiles(isFile ? active : []);
+    const failures: string[] = [];
+    for (const [index, item] of (isFile ? active : [null]).entries()) {
+      setCurrent(index);
+      setProgress(0);
+      try {
+        const data = item && item.size > MULTIPART_THRESHOLD
+          ? await uploadChunked(item, seconds, setProgress)
+          : await upload(formBody(seconds, item ?? target.trim()), setProgress);
+        setResults((done) => [...done, data]);
+        setRecent((previous) => {
+          const next = [data, ...previous.filter((entry) => entry.id !== data.id)].slice(0, MAX_FILES);
+          localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+          return next;
+        });
+        if (!item) setLink("");
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "The upload did not finish.";
+        failures.push(item && active.length > 1 ? `${item.name}: ${message}` : message);
+      }
     }
+    setError(failures.join("\n"));
+    setFiles([]);
+    setProgress(null);
   }
 
   const submitRef = useRef(submit);
-  const progressRef = useRef(progress);
 
   useEffect(() => {
     submitRef.current = submit;
-    progressRef.current = progress;
   });
 
   useEffect(() => {
     function onPaste(event: ClipboardEvent) {
-      const pasted = firstClipboardFile(event.clipboardData);
-      if (!pasted || progressRef.current !== null) return;
+      const pasted = clipboardFiles(event.clipboardData);
+      if (!pasted.length) return;
       event.preventDefault();
       setMode("file");
-      setFile(pasted);
       void submitRef.current(pasted);
     }
     document.addEventListener("paste", onPaste);
@@ -216,26 +223,28 @@ export function Home() {
             onDrop={(event) => {
               event.preventDefault();
               setDragOver(false);
-              const dropped = event.dataTransfer.files[0];
-              if (dropped) {
-                setFile(dropped);
-                void submit(dropped);
-              }
+              const dropped = Array.from(event.dataTransfer.files);
+              if (dropped.length) void submit(dropped);
             }}
           >
             <input
               className="sr-only"
               type="file"
+              multiple
+              disabled={progress !== null}
               onChange={(event) => {
-                const picked = event.target.files?.[0] ?? null;
+                const picked = Array.from(event.target.files ?? []);
                 event.target.value = "";
-                setFile(picked);
-                if (picked) void submit(picked);
+                if (picked.length) void submit(picked);
               }}
             />
-            <span className="font-serif text-2xl text-ink">{file ? file.name : "Drop a file here"}</span>
+            <span className="font-serif text-2xl break-all text-ink">
+              {files.length === 0 ? "Drop files here" : files.length === 1 ? files[0].name : `${files.length} files`}
+            </span>
             <span className="mt-2 text-sm text-muted">
-              {file ? formatBytes(file.size) : "or choose one from this device, or paste with Ctrl+V / ⌘V. 1 GB at most."}
+              {files.length
+                ? formatBytes(files.reduce((sum, item) => sum + item.size, 0))
+                : `or choose from this device, or paste with Ctrl+V / ⌘V. Up to ${MAX_FILES} files, 1 GB each.`}
             </span>
           </label>
         ) : (
@@ -334,20 +343,23 @@ export function Home() {
           ) : null}
         </div>
 
-        {error ? <p className="mt-4 text-sm text-danger">{error}</p> : null}
+        {error ? <p className="mt-4 text-sm whitespace-pre-line text-danger">{error}</p> : null}
         {progress !== null ? (
           <div className="mt-4">
             <div className="h-1.5 overflow-hidden rounded-full bg-paper-deep">
               <div className="h-full bg-pine" style={{ width: `${progress}%` }} />
             </div>
-            <p className="mt-2 text-sm text-muted">{progress < 100 ? `Uploading ${progress}%` : "Storing the file"}</p>
+            <p className="mt-2 text-sm break-all text-muted">
+              {files.length > 1 ? `${current + 1} of ${files.length} · ${files[current].name} · ` : ""}
+              {progress < 100 ? `Uploading ${progress}%` : "Storing the file"}
+            </p>
           </div>
         ) : null}
 
       </section>
 
-      {result ? (
-        <Result item={result} now={now} />
+      {results.length ? (
+        <Results items={results} now={now} />
       ) : (
         <div className="flex items-center gap-3 rounded-2xl bg-ink px-4 py-3">
           <code className="min-w-0 flex-1 truncate text-sm text-paper">{curlCommand}</code>
@@ -364,14 +376,14 @@ export function Home() {
       )}
 
       <section className="grid gap-6 sm:grid-cols-2">
-        <article>
+        <article className={bot ? "" : "sm:col-span-2"}>
           <h2 className="font-serif text-2xl">On this desk</h2>
           {recent.length === 0 ? (
             <p className="mt-2 text-sm text-muted">Uploads from this browser show up here until you clear the site data.</p>
           ) : (
-            <ul className="mt-3 space-y-2">
+            <ul className={`mt-3 grid gap-x-6 gap-y-2 ${bot ? "" : "sm:grid-cols-2"}`}>
               {recent.map((item) => (
-                <li key={item.id}>
+                <li key={item.id} className="min-w-0 break-words">
                   <button
                     type="button"
                     className="text-left text-sm text-ink underline decoration-line underline-offset-4"
@@ -385,28 +397,64 @@ export function Home() {
             </ul>
           )}
         </article>
-        <article>
-          <h2 className="font-serif text-2xl">Telegram</h2>
-          {health?.bot?.configured && health.bot.username ? (
+        {bot ? (
+          <article>
+            <h2 className="font-serif text-2xl">Telegram</h2>
             <p className="mt-2 text-sm text-muted">
               Send a file to{" "}
-              <a className="text-pine" href={`https://t.me/${health.bot.username}`}>
-                @{health.bot.username}
+              <a className="text-pine" href={`https://t.me/${bot}`}>
+                @{bot}
               </a>
               . <code>/expire 12h</code> changes your default. A caption of <code>30m</code> covers one file.
             </p>
-          ) : (
-            <p className="mt-2 text-sm text-muted">
-              The bot accepts a file and replies with the same kind of link. It appears here once the bot token is on the Worker. Commands are <code>/expire</code>, <code>/expire 2d</code>, and <code>/help</code>.
-            </p>
-          )}
-        </article>
+          </article>
+        ) : null}
       </section>
     </div>
   );
 }
 
-function Result({ item, now }: { item: UploadData; now: number }) {
+function Results({ items, now }: { items: UploadData[]; now: number }) {
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [copied, setCopied] = useState("");
+  const live = items.filter((item) => !removed.includes(item.id));
+  const merged = [
+    ["Page", live.map((item) => item.url)],
+    ["Direct", live.map((item) => item.download)],
+    ["curl", live.map((item) => curlDownloadCommand(item.name, item.download))],
+  ] as const;
+
+  async function copy(label: string, value: string) {
+    await navigator.clipboard.writeText(value);
+    setCopied(label);
+    window.setTimeout(() => setCopied((current) => (current === label ? "" : current)), 1500);
+  }
+
+  return (
+    <div className="space-y-4">
+      {items.length > 1 && live.length ? (
+        <section className="space-y-3 rounded-3xl border border-line bg-card p-5">
+          <h2 className="font-serif text-3xl">All {live.length} files</h2>
+          {merged.map(([label, lines]) => (
+            <Field
+              key={label}
+              label={label}
+              value={lines.join("\n")}
+              onCopy={() => void copy(label, lines.join("\n"))}
+              copied={copied === label}
+              wrap
+            />
+          ))}
+        </section>
+      ) : null}
+      {items.map((item) => (
+        <Result key={item.id} item={item} now={now} onRemoved={() => setRemoved((ids) => [...ids, item.id])} />
+      ))}
+    </div>
+  );
+}
+
+function Result({ item, now, onRemoved }: { item: UploadData; now: number; onRemoved: () => void }) {
   const [copied, setCopied] = useState("");
   const [removed, setRemoved] = useState(false);
   const left = Date.parse(item.expires) - now;
@@ -425,6 +473,7 @@ function Result({ item, now }: { item: UploadData; now: number }) {
       return;
     }
     setRemoved(true);
+    onRemoved();
   }
 
   return (
@@ -499,7 +548,7 @@ function Field({
       <div className="mt-1 flex items-center gap-2 rounded-xl bg-paper px-3 py-2">
         <code
           className={`min-w-0 flex-1 text-xs text-ink ${
-            wrap ? "whitespace-pre-wrap break-all" : "truncate"
+            wrap ? "max-h-40 overflow-y-auto whitespace-pre-wrap break-all" : "truncate"
           }`}
         >
           {value}
@@ -612,6 +661,13 @@ function uploadPart(id: string, uploadId: string, partNumber: number, blob: Blob
   });
 }
 
+function formBody(expireSeconds: number, source: File | string): FormData {
+  const body = new FormData();
+  body.set("expire", String(expireSeconds));
+  body.set(typeof source === "string" ? "url" : "file", source);
+  return body;
+}
+
 function upload(body: FormData, onProgress: (value: number) => void): Promise<UploadData> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
@@ -683,15 +739,12 @@ function normalizePastedFile(file: File): File {
   return new File([named], stamped, { type: named.type, lastModified: named.lastModified });
 }
 
-function firstClipboardFile(data: DataTransfer | null): File | null {
-  if (!data) return null;
-  if (data.files.length > 0) return normalizePastedFile(data.files[0]);
-  for (const item of data.items) {
-    if (item.kind !== "file") continue;
-    const pasted = item.getAsFile();
-    if (pasted) return normalizePastedFile(pasted);
-  }
-  return null;
+function clipboardFiles(data: DataTransfer | null): File[] {
+  if (!data) return [];
+  const found = data.files.length
+    ? Array.from(data.files)
+    : Array.from(data.items, (item) => (item.kind === "file" ? item.getAsFile() : null)).filter((file) => file !== null);
+  return found.map(normalizePastedFile);
 }
 
 function pagePath(item: UploadData): string {

@@ -1,5 +1,4 @@
 import { MAX_BYTES } from "../src/lib/limits";
-import { parseExpire } from "../src/lib/expire";
 import { asciiFilename } from "../src/lib/name";
 import type { FileRow } from "./env";
 
@@ -129,9 +128,4 @@ export async function bodyWithLength(
 
 export function isCli(request: Request): boolean {
   return /^(curl|wget|httpie|aria2)/i.test(request.headers.get("user-agent") ?? "");
-}
-
-export function expireFor(input: unknown, request: Request) {
-  const empty = input === undefined || input === null || input === "";
-  return parseExpire(empty && isCli(request) ? 7200 : input);
 }

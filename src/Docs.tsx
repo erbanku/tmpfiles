@@ -11,9 +11,14 @@ export function Docs() {
         <h2 className="font-serif text-2xl">Upload</h2>
         <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl ${ORIGIN}/api/v1/upload/ --upload-file notes.pdf`}</pre>
         <p className="mt-3 text-sm text-muted">
-          That keeps the file for 15 minutes, or 2 hours for curl and wget uploads without an <code>expire</code>. Pass <code>expire</code> in seconds, from 60 to 604800. The trailing slash lets curl carry the file name on the path. Multipart works too: <code>-F "file=@notes.pdf"</code> in any field name.
+          That keeps the file for 1 hour. Pass <code>expire</code> in seconds, from 60 to 604800. The trailing slash lets curl carry the file name on the path. Multipart works too: <code>-F "file=@notes.pdf"</code> in any field name.
         </p>
         <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl -F "file=@notes.pdf" -F "expire=7200" \\
+  ${ORIGIN}/api/v1/upload`}</pre>
+        <p className="mt-3 text-sm text-muted">
+          Repeat <code>-F</code> to send up to 20 files in one request. With more than one file, <code>data</code> in the json reply is an array. A request body stops at 100 MB, so send larger files one at a time.
+        </p>
+        <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl -F "file=@a.pdf" -F "file=@b.png" \\
   ${ORIGIN}/api/v1/upload`}</pre>
       </section>
       <section>
@@ -26,8 +31,8 @@ export function Docs() {
   "data": {
     "url": "${ORIGIN}/{id}/{name}",
     "download": "${ORIGIN}/dl/{id}/{name}",
-    "expires": "2026-11-24T12:15:00.000Z",
-    "expires_in": 900,
+    "expires": "2026-11-24T13:00:00.000Z",
+    "expires_in": 3600,
     "delete_url": "${ORIGIN}/api/v1/files/{id}?token=..."
   }
 }`}</pre>
@@ -43,7 +48,7 @@ export function Docs() {
       <section>
         <h2 className="font-serif text-2xl">Telegram</h2>
         <p className="mt-2 text-sm text-muted">
-          Send the bot a file. <code>/expire</code> shows your default. <code>/expire 4h</code> changes it. <code>/expire default</code> returns to 15 minutes. A caption of <code>45m</code> applies once. Telegram itself stops at 20 MB.
+          Send the bot a file. <code>/expire</code> shows your default. <code>/expire 4h</code> changes it. <code>/expire default</code> returns to 1 hour. A caption of <code>45m</code> applies once. Telegram itself stops at 20 MB.
         </p>
       </section>
     </article>

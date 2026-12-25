@@ -120,10 +120,10 @@ async function commandReply(env: AppEnv, text: string, userId: string): Promise<
   if (command === "start" || command === "help") {
     return [
       "Send a file and I will reply with a link.",
-      "The default lifetime is 15 minutes.",
+      "The default lifetime is 1 hour.",
       "/expire shows your default.",
       "/expire 30m, /expire 12h, or /expire 2d changes it.",
-      "/expire default puts it back to 15 minutes.",
+      "/expire default puts it back to 1 hour.",
       "Put 45m in the caption to override one upload.",
       "Files through Telegram are limited to 20 MB.",
     ].join("\n");

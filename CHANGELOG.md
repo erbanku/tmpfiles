@@ -1,6 +1,14 @@
 # Changelogs for tmpfiles
 > Created and Maintained by @erbanku and fellow AI agents
 
+## 12/25/2026
+
+- `POST /api/v1/upload` accepts up to 20 file fields in one request and returns an array when there is more than one.
+- Without a configured bot, the Telegram section is hidden and the upload history uses two columns.
+- A multi-file upload shows merged Page, Direct, and curl blocks to copy all at once, above the per-file cards.
+- Default lifetime is 1 hour for web, API, curl/wget, and Telegram.
+- The web page accepts up to 20 files at once (choose, drop, or paste), 1 GB each, uploaded one after another.
+
 ## 12/18/2026
 
 - Home page is wider so "Leave a file. Take a link." stays on one line.

@@ -1,13 +1,12 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { formatDuration } from "../src/lib/expire";
+import { formatDuration, parseExpire } from "../src/lib/expire";
 import { curlDownloadCommand, formatBytes } from "../src/lib/format";
-import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES } from "../src/lib/limits";
+import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES, MAX_FILES } from "../src/lib/limits";
 import { safeName } from "../src/lib/name";
 import type { AppEnv, FileRow } from "./env";
 import {
   bodyWithLength,
-  expireFor,
   isCli,
   clientIp,
   contentDisposition,
@@ -48,7 +47,7 @@ async function rawUpload(c: {
     return error("That address has uploaded 60 files this hour.", 429);
   }
   const url = new URL(c.req.raw.url);
-  const expire = expireFor(c.req.query("expire") ?? undefined, c.req.raw);
+  const expire = parseExpire(c.req.query("expire"));
   if ("error" in expire) return error(expire.error, 400);
   const length = Number(c.req.header("content-length") ?? "0");
   if (length > MAX_BYTES) return error("Files must be 1 GB or smaller.", 413);
@@ -115,33 +114,42 @@ app.post("/api/v1/upload", async (c) => {
     }
     return null;
   };
-  const expire = expireFor(field("expire") as string | null, c.req.raw);
+  const expire = parseExpire(field("expire"));
   if ("error" in expire) return error(expire.error, 400);
 
   try {
-    let file = field("file");
-    if (!(file instanceof File)) {
-      for (const [key, value] of form.entries()) {
-        if (!["url", "expire"].includes(key.toLowerCase()) && value instanceof File && value.size > 0) {
-          file = value;
-          break;
+    const files = [...form.entries()].flatMap(([key, value]) =>
+      !["url", "expire"].includes(key.toLowerCase()) && value instanceof File && value.size > 0 ? [value] : [],
+    );
+    const link = field("url");
+    if (files.length) {
+      if (files.length > MAX_FILES) return error(`Send ${MAX_FILES} files at most.`, 400);
+      if (files.some((file) => file.size > MAX_BYTES)) return error("Files must be 1 GB or smaller.", 413);
+      for (let extra = 1; extra < files.length; extra += 1) {
+        if (!(await consumeRateLimit(c.env, `ip:${clientIp(c.req.raw)}`))) {
+          return error("That address has uploaded 60 files this hour.", 429);
         }
       }
-    }
-    const link = field("url");
-    if (file instanceof File && file.size > 0) {
-      if (file.size > MAX_BYTES) return error("Files must be 1 GB or smaller.", 413);
-      const deleteToken = randomToken();
-      const row = await insertFile(c.env, {
-        name: safeName(file.name),
-        size: file.size,
-        contentType: file.type || "application/octet-stream",
-        source: "web",
-        expiresAt: Date.now() + expire.seconds * 1000,
-        deleteToken,
-        body: file.stream(),
-      });
-      return stored(c.req.raw, row, deleteToken, expire.seconds);
+      const saved: Saved[] = [];
+      try {
+        for (const file of files) {
+          const deleteToken = randomToken();
+          const row = await insertFile(c.env, {
+            name: safeName(file.name),
+            size: file.size,
+            contentType: file.type || "application/octet-stream",
+            source: "web",
+            expiresAt: Date.now() + expire.seconds * 1000,
+            deleteToken,
+            body: file.stream(),
+          });
+          saved.push({ row, deleteToken });
+        }
+      } catch (cause) {
+        await Promise.all(saved.map(({ row }) => deleteFile(c.env, row.id)));
+        throw cause;
+      }
+      return storedAll(c.req.raw, saved, expire.seconds);
     }
 
     if (typeof link === "string" && link.trim()) {
@@ -235,34 +243,38 @@ function wantsJson(request: Request): boolean {
   return accept.includes("application/json") || new URL(request.url).searchParams.has("json");
 }
 
-function stored(request: Request, row: { id: string; name: string; size: number; expires_at: number }, deleteToken: string, seconds: number) {
-  const links = fileUrls(originOf(request), row, deleteToken);
-  const data = {
-    ...links,
+type Saved = { row: { id: string; name: string; size: number; expires_at: number }; deleteToken: string };
+
+function stored(request: Request, row: Saved["row"], deleteToken: string, seconds: number) {
+  return storedAll(request, [{ row, deleteToken }], seconds);
+}
+
+function storedAll(request: Request, saved: Saved[], seconds: number) {
+  const items = saved.map(({ row, deleteToken }) => ({
+    ...fileUrls(originOf(request), row, deleteToken),
     id: row.id,
     name: row.name,
     size: row.size,
     expires: new Date(row.expires_at).toISOString(),
     expires_in: seconds,
-  };
+  }));
   if (isCli(request) && !wantsJson(request)) {
-    const expiresAt = new Date(row.expires_at).toISOString().replace("T", " ").slice(0, 19);
-    const lines = [
-      `${row.name} · ${formatBytes(row.size)} · keeps for ${formatDuration(seconds)} (until ${expiresAt} UTC)`,
-      "",
-      `page      ${links.url}`,
-      `download  ${links.download}`,
-      `curl      ${curlDownloadCommand(row.name, links.download)}`,
-      `delete    curl -X DELETE '${links.delete_url}'`,
-      "",
-      "add -H 'accept: application/json' for the json reply",
-    ];
-    return new Response(`${lines.join("\n")}\n`, {
+    const blocks = items.map((item) =>
+      [
+        `${item.name} · ${formatBytes(item.size)} · keeps for ${formatDuration(seconds)} (until ${item.expires.replace("T", " ").slice(0, 19)} UTC)`,
+        "",
+        `page      ${item.url}`,
+        `download  ${item.download}`,
+        `curl      ${curlDownloadCommand(item.name, item.download)}`,
+        `delete    curl -X DELETE '${item.delete_url}'`,
+      ].join("\n"),
+    );
+    return new Response(`${blocks.join("\n\n")}\n\nadd -H 'accept: application/json' for the json reply\n`, {
       status: 201,
       headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
     });
   }
-  return json({ status: "success", data }, 201);
+  return json({ status: "success", data: items.length === 1 ? items[0] : items }, 201);
 }
 
 async function liveFile(env: AppEnv, id: string): Promise<FileRow | Response> {

@@ -1,6 +1,6 @@
 # tmpfiles
 
-Temporary file host for [tmpfiles.erbanku.com](https://tmpfiles.erbanku.com). Files expire after 15 minutes unless you set another time, from 1 minute to 7 days.
+Temporary file host for [tmpfiles.erbanku.com](https://tmpfiles.erbanku.com). Files expire after 1 hour unless you set another time, from 1 minute to 7 days.
 
 ## Run
 

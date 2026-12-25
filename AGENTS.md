@@ -2,7 +2,7 @@
 
 ## What this is
 
-Temporary file host. Default lifetime is 15 minutes (`900` seconds). Callers can set 60 to 604800 seconds, or a duration such as `30m`, `12h`, or `2d`. The home page offers a 15 minute preset and selects it on load. A successful upload shows `curl -fsSL -o '<name>' '<download url>'`.
+Temporary file host. Default lifetime is 1 hour (`3600` seconds). Callers can set 60 to 604800 seconds, or a duration such as `30m`, `12h`, or `2d`. The home page selects the 1 hour preset on load. A successful upload shows `curl -fsSL -o '<name>' '<download url>'`.
 
 ## Runtime
 
@@ -26,7 +26,7 @@ Temporary file host. Default lifetime is 15 minutes (`900` seconds). Callers can
 
 ## Routes
 
-- `POST /api/v1/upload` multipart `file` or `url`, optional `expire`; file field may have any name, fields are case-insensitive; non-multipart POST falls through to raw upload
+- `POST /api/v1/upload` multipart `file` or `url`, optional `expire`; file field may have any name, fields are case-insensitive; up to 20 file parts per request (`data` is an array when more than one); non-multipart POST falls through to raw upload
 - `PUT /api/v1/upload[/:name]` and `POST /api/v1/upload/raw[/:name]` raw body upload (`curl -T`); name from path, `?name=`, or `x-file-name`; expire via `?expire=`
 - `POST /api/v1/upload/multipart/start|part|complete|abort` chunked upload in `worker/multipart.ts` for files over the ~100 MB Cloudflare edge request limit; part size 32 MB, max file 1 GB
 - `GET /api/v1/files/:id`
@@ -36,9 +36,9 @@ Temporary file host. Default lifetime is 15 minutes (`900` seconds). Callers can
 
 Cloudflare edge caps each request body at 100 MB, so files above ~90 MB must use the multipart routes; the web UI switches automatically.
 
-CLI behavior: curl/wget user agents get a plain-text reply (json with `accept: application/json` or `?json`) and a 2 hour default expiry when `expire` is missing; everything else defaults to 15 minutes. See `isCli`/`expireFor` in `worker/http.ts` and the negotiation in `stored` in `worker/index.ts`.
+CLI behavior: curl/wget user agents get a plain-text reply (json with `accept: application/json` or `?json`). See `isCli` in `worker/http.ts` and the negotiation in `stored` in `worker/index.ts`.
 - SPA pages `/`, `/docs`, `/terms`, `/:id/:name`
 
 ## Last updated
 
-12/18/2026
+12/25/2026

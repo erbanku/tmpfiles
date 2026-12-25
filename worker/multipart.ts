@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { expireFor } from "./http";
+import { parseExpire } from "../src/lib/expire";
 import { MAX_BYTES } from "../src/lib/limits";
 import { safeName } from "../src/lib/name";
 import type { AppEnv } from "./env";
@@ -40,7 +40,7 @@ export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Store
     const size = Number(body.size);
     if (!Number.isFinite(size) || size <= 0) return error("That file is empty.", 400);
     if (size > MAX_BYTES) return error("Files must be 1 GB or smaller.", 413);
-    const expire = expireFor(body.expire, c.req.raw);
+    const expire = parseExpire(body.expire);
     if ("error" in expire) return error(expire.error, 400);
 
     const id = await uniqueId(c.env);
@@ -97,7 +97,7 @@ export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Store
     if (!body.upload_id || !Array.isArray(body.parts) || body.parts.length === 0) {
       return error("Send the uploaded parts.", 400);
     }
-    const expire = expireFor(body.expire, c.req.raw);
+    const expire = parseExpire(body.expire);
     if ("error" in expire) return error(expire.error, 400);
     const token = typeof body.token === "string" ? body.token : "";
     if (!token) return error("The upload token is missing.", 400);
