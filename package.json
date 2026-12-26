@@ -23,7 +23,7 @@
     "deploy:all": "pnpm build && wrangler deploy && node scripts/deploy-work.mjs"
   },
   "dependencies": {
-    "hono": "4.13.21",
+    "hono": "4.13.26",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "uqr": "0.1.2"
