@@ -137,7 +137,7 @@ export function Home() {
     }
     const oversized = isFile ? active.filter((item) => item.size > MAX_BYTES) : [];
     if (oversized.length) {
-      setError(`Files must be 1 GB or smaller: ${oversized.map((item) => item.name).join(", ")}`);
+      setError(`Files must be 3 GB or smaller: ${oversized.map((item) => item.name).join(", ")}`);
       return;
     }
     if (!isFile && !target.trim()) {
@@ -244,7 +244,7 @@ export function Home() {
             <span className="mt-2 text-sm text-muted">
               {files.length
                 ? formatBytes(files.reduce((sum, item) => sum + item.size, 0))
-                : `or choose from this device, or paste with Ctrl+V / ⌘V. Up to ${MAX_FILES} files, 1 GB each.`}
+                : `or choose from this device, or paste with Ctrl+V / ⌘V. Up to ${MAX_FILES} files, 3 GB each.`}
             </span>
           </label>
         ) : (

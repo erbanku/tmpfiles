@@ -39,7 +39,7 @@ export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Store
     }
     const size = Number(body.size);
     if (!Number.isFinite(size) || size <= 0) return error("That file is empty.", 400);
-    if (size > MAX_BYTES) return error("Files must be 1 GB or smaller.", 413);
+    if (size > MAX_BYTES) return error("Files must be 3 GB or smaller.", 413);
     const expire = parseExpire(body.expire);
     if ("error" in expire) return error(expire.error, 400);
 
@@ -115,7 +115,7 @@ export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Store
       const object = await upload.complete(parts);
       if (object.size > MAX_BYTES) {
         await c.env.BUCKET.delete(keyOf(id));
-        return error("Files must be 1 GB or smaller.", 413);
+        return error("Files must be 3 GB or smaller.", 413);
       }
       const row = await insertRow(c.env, id, {
         name: safeName(typeof body.name === "string" && body.name ? body.name : "file"),
@@ -127,7 +127,7 @@ export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Store
       });
       return stored(c.req.raw, row, token, expire.seconds);
     } catch (cause) {
-      if (cause instanceof Error && /1 GB/.test(cause.message)) return error(cause.message, 413);
+      if (cause instanceof Error && /3 GB/.test(cause.message)) return error(cause.message, 413);
       return error("That upload did not finish. Start it again.", 400);
     }
   });

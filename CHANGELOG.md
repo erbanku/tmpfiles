@@ -8,6 +8,7 @@
 - A multi-file upload shows merged Page, Direct, and curl blocks to copy all at once, above the per-file cards.
 - Default lifetime is 1 hour for web, API, curl/wget, and Telegram.
 - The web page accepts up to 20 files at once (choose, drop, or paste), 1 GB each, uploaded one after another.
+- The single file limit is 3 GB, up from 1 GB.
 
 ## 12/18/2026
 

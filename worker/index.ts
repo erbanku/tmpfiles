@@ -50,7 +50,7 @@ async function rawUpload(c: {
   const expire = parseExpire(c.req.query("expire"));
   if ("error" in expire) return error(expire.error, 400);
   const length = Number(c.req.header("content-length") ?? "0");
-  if (length > MAX_BYTES) return error("Files must be 1 GB or smaller.", 413);
+  if (length > MAX_BYTES) return error("Files must be 3 GB or smaller.", 413);
   if (!c.req.raw.body) return error("That file is empty.", 400);
 
   let nameFromPath: string | undefined;
@@ -124,7 +124,7 @@ app.post("/api/v1/upload", async (c) => {
     const link = field("url");
     if (files.length) {
       if (files.length > MAX_FILES) return error(`Send ${MAX_FILES} files at most.`, 400);
-      if (files.some((file) => file.size > MAX_BYTES)) return error("Files must be 1 GB or smaller.", 413);
+      if (files.some((file) => file.size > MAX_BYTES)) return error("Files must be 3 GB or smaller.", 413);
       for (let extra = 1; extra < files.length; extra += 1) {
         if (!(await consumeRateLimit(c.env, `ip:${clientIp(c.req.raw)}`))) {
           return error("That address has uploaded 60 files this hour.", 429);

@@ -28,7 +28,7 @@ Temporary file host. Default lifetime is 1 hour (`3600` seconds). Callers can se
 
 - `POST /api/v1/upload` multipart `file` or `url`, optional `expire`; file field may have any name, fields are case-insensitive; up to 20 file parts per request (`data` is an array when more than one); non-multipart POST falls through to raw upload
 - `PUT /api/v1/upload[/:name]` and `POST /api/v1/upload/raw[/:name]` raw body upload (`curl -T`); name from path, `?name=`, or `x-file-name`; expire via `?expire=`
-- `POST /api/v1/upload/multipart/start|part|complete|abort` chunked upload in `worker/multipart.ts` for files over the ~100 MB Cloudflare edge request limit; part size 32 MB, max file 1 GB
+- `POST /api/v1/upload/multipart/start|part|complete|abort` chunked upload in `worker/multipart.ts` for files over the ~100 MB Cloudflare edge request limit; part size 32 MB, max file 3 GB
 - `GET /api/v1/files/:id`
 - `DELETE /api/v1/files/:id?token=`
 - `GET /dl/:id/:name` file bytes

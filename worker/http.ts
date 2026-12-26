@@ -94,7 +94,7 @@ export async function readPublicUrl(raw: string): Promise<Response> {
       throw new Error("The link did not return a file.");
     }
     const declared = Number(response.headers.get("content-length") ?? "0");
-    if (declared > MAX_BYTES) throw new Error("Files must be 1 GB or smaller.");
+    if (declared > MAX_BYTES) throw new Error("Files must be 3 GB or smaller.");
     return response;
   }
   throw new Error("The link redirected too many times.");
@@ -105,7 +105,7 @@ export async function bodyWithLength(
   declared: number,
   maxBytes = MAX_BYTES,
 ): Promise<{ body: ReadableStream | ArrayBuffer; size: number }> {
-  if (declared > maxBytes) throw new Error("Files must be 1 GB or smaller.");
+  if (declared > maxBytes) throw new Error("Files must be 3 GB or smaller.");
   if (declared > 0) {
     const fixed = new FixedLengthStream(declared);
     const piping = body.pipeTo(fixed.writable);
@@ -117,7 +117,7 @@ export async function bodyWithLength(
     transform(chunk, controller) {
       received += chunk.byteLength;
       if (received > maxBytes) {
-        controller.error(new Error("Files must be 1 GB or smaller."));
+        controller.error(new Error("Files must be 3 GB or smaller."));
         return;
       }
       controller.enqueue(chunk);

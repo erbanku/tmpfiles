@@ -1,7 +1,7 @@
 export const DEFAULT_EXPIRE_SECONDS = 60 * 60;
 export const MIN_EXPIRE_SECONDS = 60;
 export const MAX_EXPIRE_SECONDS = 7 * 24 * 60 * 60;
-export const MAX_BYTES = 1024 * 1024 * 1024;
+export const MAX_BYTES = 3 * 1024 * 1024 * 1024;
 export const MAX_FILES = 20;
 export const TELEGRAM_MAX_BYTES = 20 * 1024 * 1024;
 export const UPLOADS_PER_HOUR = 60;
