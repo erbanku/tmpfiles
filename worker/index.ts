@@ -401,7 +401,7 @@ export default {
         html.headers.append("Vary", "Accept");
         return html;
       }
-      const title = { en: "File transfers", it: "Trasferimento file", de: "Dateiübertragungen", "zh-CN": "文件传输" }[lang];
+      const title = { en: "File transfers", it: "Trasferimento file", de: "Dateiübertragungen", ug: "ھۆججەت يوللاش", "zh-CN": "文件传输" }[lang];
       const body = prompt.split("\n")
         .map(line => line.startsWith("curl ") ? ["```sh", line, "```"].join("\n") : line)
         .join("\n\n");

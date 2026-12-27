@@ -4,6 +4,8 @@ import { messages } from "./messages";
 import { isLocale, localePrefix, splitLocalePath, withLocalePrefix, type Locale } from "./lib/locale";
 import { germanMessages } from "./messages.de";
 
+import { uyghurMessages } from "./messages.ug";
+
 export type { Locale } from "./lib/locale";
 type Choice = Locale | "auto";
 const key = "tmpfiles.language";
@@ -34,6 +36,7 @@ export function usePreference(pathname: string, search: string, forced?: Locale)
   const lang = forced ?? (isLocale(override) ? override : choice === "auto" ? system : choice);
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ug" ? "rtl" : "ltr";
   }, [lang]);
   function change(value: Choice) {
     if (forced) {
@@ -60,36 +63,47 @@ export function usePreference(pathname: string, search: string, forced?: Locale)
   return { lang, choice: forced ?? (isLocale(override) ? override : choice), change };
 }
 export function translate(lang: Locale, key: string, values: Record<string, string | number> = {}) {
-  const translations = lang === "de" ? germanMessages : messages;
-  const text = lang === "en" || !Object.hasOwn(translations, key)
-    ? key
-    : lang === "de" ? germanMessages[key] : messages[key][lang === "it" ? 1 : 0];
+  const dictionary = lang === "ug" ? uyghurMessages : lang === "de" ? germanMessages : undefined;
+  const text = dictionary
+    ? Object.hasOwn(dictionary, key) ? dictionary[key] : key
+    : lang === "en" || !Object.hasOwn(messages, key) ? key : messages[key][lang === "it" ? 1 : 0];
   return text.replace(/\{(\w+)\}/g, (token, k) => String(values[k] ?? token));
 }
+const unitLabels = { d: "days", h: "hours", m: "minutes", s: "seconds" };
+
+export function localizedDuration(lang: Locale, s: string, long = false) {
+  // Some browsers fall back to English for Uyghur Intl units.
+  if (lang === "ug") {
+    return s.replace(/(\d+)([dhms])/g, (_, n, u: keyof typeof unitLabels) =>
+      `${n} ${translate(lang, unitLabels[u])}`,
+    );
+  }
+  return s.replace(/(\d+)([dhms])/g, (_, n, u) =>
+    long
+      ? new Intl.NumberFormat(lang, {
+          style: "unit",
+          unit: ({ d: "day", h: "hour", m: "minute", s: "second" } as Record<string, string>)[u],
+          unitDisplay: "long",
+        }).format(Number(n))
+      : n +
+        (
+          { d: ["d", "天", "g"], h: ["h", "小时", "h"], m: ["m", "分钟", "min"], s: ["s", "秒", "s"] } as Record<
+            string,
+            string[]
+          >
+        )[u][lang === "en" || lang === "de" ? 0 : lang === "it" ? 2 : 1],
+  );
+}
+
 export function useLanguage() {
   const lang = useContext(Language);
   const t = translate.bind(null, lang);
-  const duration = (s: string, long = false) =>
-    s.replace(/(\d+)([dhms])/g, (_, n, u) =>
-      long
-        ? new Intl.NumberFormat(lang, {
-            style: "unit",
-            unit: ({ d: "day", h: "hour", m: "minute", s: "second" } as Record<string, string>)[u],
-            unitDisplay: "long",
-          }).format(Number(n))
-        : n +
-          (
-            { d: ["d", "天", "g"], h: ["h", "小时", "h"], m: ["m", "分钟", "min"], s: ["s", "秒", "s"] } as Record<
-              string,
-              string[]
-            >
-          )[u][lang === "en" || lang === "de" ? 0 : lang === "it" ? 2 : 1],
-    );
+  const duration = localizedDuration.bind(null, lang);
   return { lang, t, duration };
 }
 export function LocalePicker({ choice, change }: ReturnType<typeof usePreference>) {
   const { t } = useLanguage();
-  const labels = { auto: t("Auto"), en: "English", "zh-CN": "简体中文", it: "Italiano", de: "Deutsch" };
+  const labels = { auto: t("Auto"), en: "English", "zh-CN": "简体中文", it: "Italiano", de: "Deutsch", ug: "ئۇيغۇرچە" };
   const [open, setOpen] = useState(false);
   const picker = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -135,21 +149,21 @@ export function LocalePicker({ choice, change }: ReturnType<typeof usePreference
       <div
         id={optionsId}
         hidden={!open}
-        className="absolute top-full right-0 z-20 mt-1.5 min-w-full rounded-xl border border-line bg-card p-1 text-ink shadow-lg"
+        className="absolute top-full end-0 z-20 mt-1.5 min-w-full rounded-xl border border-line bg-card p-1 text-ink shadow-lg"
       >
         {Object.entries(labels).map(([value, label]) => (
           <button
             key={value}
             type="button"
             aria-pressed={value === choice}
-            className={`block w-full rounded-lg px-3 py-2 text-left whitespace-nowrap ${value === choice ? "bg-ink text-paper" : "hover:bg-paper-deep"}`}
+            className={`block w-full rounded-lg px-3 py-2 text-start whitespace-nowrap ${value === choice ? "bg-ink text-paper" : "hover:bg-paper-deep"}`}
             onClick={() => {
               change(value as Choice);
               setOpen(false);
               trigger.current?.focus();
             }}
           >
-            {label}
+            <bdi lang={value === "auto" ? undefined : value}>{label}</bdi>
           </button>
         ))}
       </div>

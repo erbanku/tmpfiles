@@ -536,7 +536,7 @@ export function Home({ initial }: { initial: number }) {
               <li key={item.id} className="min-w-0 border-t border-line/70">
                 <button
                   type="button"
-                  className="group flex h-full w-full cursor-pointer flex-col items-start gap-1 py-3 text-left"
+                  className="group flex h-full w-full cursor-pointer flex-col items-start gap-1 py-3 text-start"
                   title={item.name}
                   onClick={() => openFilePage(item)}
                 >

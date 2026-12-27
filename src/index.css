@@ -70,7 +70,7 @@ select {
 
   .duration-unit {
     align-items: center;
-    padding-right: 0.875rem;
+    padding-inline-end: 0.875rem;
     background-image: none;
   }
 
@@ -117,7 +117,7 @@ select {
 
   .duration-unit option::checkmark {
     order: 1;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 }
 
@@ -220,7 +220,7 @@ textarea {font-family:inherit; font-style:inherit;}
     background-position: right 0.4rem center;
   }
   @supports (appearance: base-select) {
-    .duration-unit.format-picker { padding-right: 0.45rem; }
+    .duration-unit.format-picker { padding-inline-end: 0.45rem; }
   }
 }
 
@@ -246,4 +246,32 @@ textarea {font-family:inherit; font-style:inherit;}
 
 .file-action:disabled {
   cursor: not-allowed;
+}
+
+@font-face {
+  font-family: "Noto Naskh Arabic";
+  src: url("/fonts/noto-naskh-arabic.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+html:lang(ug), bdi:lang(ug) {
+  --font-serif: "UKIJ Esliye", "Noto Naskh Arabic", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "UKIJ Esliye", "Noto Naskh Arabic", monospace;
+  font-family: var(--font-serif);
+  font-style: normal;
+}
+
+html:lang(ug) :is(pre, code, input[type="url"]) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+html:lang(ug) .duration-unit {
+  background-position: left 0.875rem center;
+}
+
+body:lang(ug), h1:lang(ug) {
+  font-style: normal;
+  letter-spacing: normal;
 }
