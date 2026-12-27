@@ -19,7 +19,7 @@ const sections = [
   ],
   [
     "Disclaimer",
-    "tmpfiles is provided “as is” and “as available,” without warranties. To the extent permitted by law, we are not liable for lost or corrupted files, service interruptions, or misuse by third parties. Keep a backup of important files.",
+    "tmpfiles is provided “as is” and “as available,” without warranties. To the extent permitted by law, I am not liable for lost or corrupted files, service interruptions, or misuse by third parties. Keep a backup of important files.",
   ],
 ] as const;
 

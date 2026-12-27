@@ -27,7 +27,7 @@ export const germanMessages: Record<string, string> = {
   "Auto": "Automatisch",
   "Language": "Sprache",
   "Disclaimer": "Haftungsausschluss",
-  "tmpfiles is provided “as is” and “as available,” without warranties. To the extent permitted by law, we are not liable for lost or corrupted files, service interruptions, or misuse by third parties. Keep a backup of important files.": "tmpfiles wird im aktuellen Zustand und nach Verfügbarkeit ohne Gewähr bereitgestellt. Soweit gesetzlich zulässig, haften wir nicht für verlorene oder beschädigte Dateien, Dienstunterbrechungen oder Missbrauch durch Dritte. Sichere wichtige Dateien separat.",
+  "tmpfiles is provided “as is” and “as available,” without warranties. To the extent permitted by law, I am not liable for lost or corrupted files, service interruptions, or misuse by third parties. Keep a backup of important files.": "tmpfiles wird im aktuellen Zustand und nach Verfügbarkeit ohne Gewähr bereitgestellt. Soweit gesetzlich zulässig, hafte ich nicht für verlorene oder beschädigte Dateien, Dienstunterbrechungen oder Missbrauch durch Dritte. Sichere wichtige Dateien separat.",
   "Terms of Service": "Nutzungsbedingungen",
   "File storage": "Dateispeicherung",
   "Access and sharing": "Zugriff und Freigabe",

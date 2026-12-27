@@ -33,10 +33,10 @@ export const messages: Record<string, [string, string]> = {
   Auto: ["自动", "Auto"],
   Language: ["语言", "Lingua"],
   Disclaimer: ["免责声明", "Limitazioni di responsabilità"],
-  "tmpfiles is provided “as is” and “as available,” without warranties. To the extent permitted by law, we are not liable for lost or corrupted files, service interruptions, or misuse by third parties. Keep a backup of important files.":
+  "tmpfiles is provided “as is” and “as available,” without warranties. To the extent permitted by law, I am not liable for lost or corrupted files, service interruptions, or misuse by third parties. Keep a backup of important files.":
     [
-      "tmpfiles 按现状及实际可用情况提供服务，不作任何保证。在法律允许的范围内，我们对文件丢失或损坏、服务中断或第三方滥用造成的损失不承担责任。请自行备份重要文件。",
-      "tmpfiles è fornito così com’è e secondo disponibilità, senza garanzie. Nei limiti consentiti dalla legge, non rispondiamo della perdita o del danneggiamento dei file, delle interruzioni del servizio o dell’uso improprio da parte di terzi. Conserva una copia di sicurezza dei file importanti.",
+      "tmpfiles 按现状及实际可用情况提供服务，不作任何保证。在法律允许的范围内，我对文件丢失或损坏、服务中断或第三方滥用造成的损失不承担责任。请自行备份重要文件。",
+      "tmpfiles è fornito così com’è e secondo disponibilità, senza garanzie. Nei limiti consentiti dalla legge, non rispondo della perdita o del danneggiamento dei file, delle interruzioni del servizio o dell’uso improprio da parte di terzi. Conserva una copia di sicurezza dei file importanti.",
     ],
   "Terms of Service": ["服务条款", "Termini di servizio"],
   "File storage": ["文件存储", "Archiviazione"],
