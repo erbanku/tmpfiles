@@ -1,3 +1,4 @@
+import { isoExpiry } from "./lifetime";
 import { formatDuration, parseExpire } from "../src/lib/expire";
 import { DEFAULT_EXPIRE_SECONDS, TELEGRAM_MAX_BYTES } from "../src/lib/limits";
 import { safeName } from "../src/lib/name";
@@ -98,11 +99,11 @@ export async function handleTelegram(request: Request, env: AppEnv, origin: stri
       token,
       message.chat.id,
       [
-        `Stored for ${kept}.`,
+        seconds === -1 ? "Permanent" : `Stored for ${kept}.`,
         "",
         links.url,
         `Direct: ${links.download}`,
-        `Deletes: ${new Date(stored.expires_at).toISOString()}`,
+        `Deletes: ${isoExpiry(stored.expires_at) ?? "Never"}`,
         `Delete now: ${links.delete_url}`,
       ].join("\n"),
     );
@@ -122,7 +123,7 @@ async function commandReply(env: AppEnv, text: string, userId: string): Promise<
       "Send a file and I will reply with a link.",
       "The default lifetime is 1 hour.",
       "/expire shows your default.",
-      "/expire 30m, /expire 12h, or /expire 2d changes it.",
+      "/expire 30m, /expire 30d, or /expire permanent changes it.",
       "/expire default puts it back to 1 hour.",
       "Put 45m in the caption to override one upload.",
       "Files through Telegram are limited to 20 MB.",
@@ -172,7 +173,7 @@ async function storeTelegramFile(env: AppEnv, token: string, media: TelegramFile
     size: storedBody.size,
     contentType: media.mime_type ?? downloaded.headers.get("content-type") ?? "application/octet-stream",
     source: "telegram",
-    expiresAt: Date.now() + seconds * 1000,
+    seconds,
     deleteToken,
     body: storedBody.body,
   });

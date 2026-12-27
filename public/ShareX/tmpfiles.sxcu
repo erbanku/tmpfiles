@@ -1,0 +1,17 @@
+{
+  "Version": "16.1.0",
+  "Name": "tmpfiles.erbanku.com (Permanent)",
+  "DestinationType": "ImageUploader, TextUploader, FileUploader",
+  "RequestMethod": "POST",
+  "RequestURL": "https://tmpfiles.erbanku.com/api/v1/upload?client=sharex&json",
+  "Headers": {
+    "Accept": "application/json"
+  },
+  "Body": "MultipartFormData",
+  "Arguments": {
+    "expire": "permanent"
+  },
+  "FileFormName": "file",
+  "URL": "{json:data.download}",
+  "ErrorMessage": "{json:error}"
+}

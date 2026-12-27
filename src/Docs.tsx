@@ -1,54 +1,80 @@
+import { ClientDownloads } from "./ClientDownloads";
+import { CopyBlock } from "./Copy";
+import { useLanguage } from "./i18n";
+import { AgentSetup } from "./AgentSetup";
+import { multipartGuide } from "./lib/transfer";
 import { ORIGIN } from "./lib/host";
 
 export function Docs() {
+  const { lang, t } = useLanguage();
   return (
-    <article className="space-y-8 text-ink">
+    <article className="space-y-8 text-ink [&_section>button]:mt-3">
       <header>
         <h1 className="font-serif text-5xl">API</h1>
-        <p className="mt-3 text-muted">One upload endpoint. No account.</p>
+        <p className="mt-3 text-muted">{t("One upload endpoint. No account.")}</p>
       </header>
+      <AgentSetup />
+      <ClientDownloads instructions />
       <section>
-        <h2 className="font-serif text-2xl">Upload</h2>
-        <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl ${ORIGIN}/api/v1/upload/ --upload-file notes.pdf`}</pre>
-        <p className="mt-3 text-sm text-muted">
-          That keeps the file for 1 hour. Pass <code>expire</code> in seconds, from 60 to 604800. The trailing slash lets curl carry the file name on the path. Multipart works too: <code>-F "file=@notes.pdf"</code> in any field name.
+        <h2 className="font-serif text-2xl">{t("Upload")}</h2>
+        <CopyBlock
+          wrap
+          label={t("Copy curl command")}
+        >{`curl ${ORIGIN}/api/v1/upload/ --upload-file notes.pdf`}</CopyBlock>
+        <p className="mt-3 text-base text-muted">
+          {t(
+            'That keeps the file for 1 hour. Pass expire in seconds, from 60 to 2592000, or use a duration like 30d. Open /7d, /30d or /permanent to preset the form. Permanent uploads use expire=permanent. Permanent expiry fields return null. The trailing slash lets curl carry the file name on the path. Multipart works too: -F "file=@notes.pdf" in any field name.',
+          )}
         </p>
-        <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl -F "file=@notes.pdf" -F "expire=7200" \\
-  ${ORIGIN}/api/v1/upload`}</pre>
-        <p className="mt-3 text-sm text-muted">
-          Repeat <code>-F</code> to send up to 20 files in one request. With more than one file, <code>data</code> in the json reply is an array. A request body stops at 100 MB, so send larger files one at a time.
+        <CopyBlock wrap label={t("Copy curl command")}>{`curl -F "file=@notes.pdf" -F "expire=7200" \\
+  ${ORIGIN}/api/v1/upload`}</CopyBlock>
+        <p className="mt-3 text-base text-muted">
+          {t(
+            "Repeat -F to send up to 20 files in one request. With more than one file, data in the json reply is an array. A request body stops at 100 MB, so send larger files one at a time.",
+          )}
         </p>
-        <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl -F "file=@a.pdf" -F "file=@b.png" \\
-  ${ORIGIN}/api/v1/upload`}</pre>
+        <CopyBlock wrap label={t("Copy curl command")}>{`curl -F "file=@a.pdf" -F "file=@b.png" \\
+  ${ORIGIN}/api/v1/upload`}</CopyBlock>
       </section>
       <section>
-        <h2 className="font-serif text-2xl">Response</h2>
-        <p className="mt-2 text-sm text-muted">
-          curl and wget get a plain text reply. Send <code>accept: application/json</code> or add <code>?json</code> for this json:
+        <h2 className="font-serif text-2xl">{t("Large files")}</h2>
+        <p className="mt-2 break-words text-base text-muted">{multipartGuide(lang)}</p>
+      </section>
+      <section>
+        <h2 className="font-serif text-2xl">{t("Response")}</h2>
+        <p className="mt-2 text-base text-muted">
+          {t(
+            "New file IDs contain 16 random lowercase hexadecimal characters. Download with /d/:id or /d/:id/:name. Existing links remain valid. Use anonymize=1 to replace the filename. Anyone with a link can extend an active file via POST /api/v1/files/:id/extend with a JSON expire value such as 7d or permanent. The lifetime starts from now and can only increase.",
+          )}
         </p>
-        <pre className="mt-3 overflow-x-auto rounded-2xl bg-paper-deep px-4 py-4 text-sm">{`{
+        <p className="mt-2 text-base text-muted">
+          {t("curl and wget get a plain text reply. Send accept: application/json or add ?json for this json:")}
+        </p>
+        <CopyBlock wrap light label={t("Copy response")}>{`{
   "status": "success",
   "data": {
-    "url": "${ORIGIN}/{id}/{name}",
-    "download": "${ORIGIN}/dl/{id}/{name}",
+    "url": "${ORIGIN}/{id}",
+    "download": "${ORIGIN}/d/{id}",
     "expires": "2026-11-24T13:00:00.000Z",
     "expires_in": 3600,
     "delete_url": "${ORIGIN}/api/v1/files/{id}?token=..."
   }
-}`}</pre>
+}`}</CopyBlock>
       </section>
       <section>
-        <h2 className="font-serif text-2xl">A link instead of a file</h2>
-        <pre className="mt-3 overflow-x-auto rounded-2xl bg-ink px-4 py-4 text-sm text-paper">{`curl -F "url=https://example.com/diagram.png" -F "expire=1h" \\
-  ${ORIGIN}/api/v1/upload`}</pre>
-        <p className="mt-3 text-sm text-muted">
-          <code>expire</code> may also be <code>30m</code>, <code>12h</code>, <code>2d</code>, or a clock time. Private addresses are refused.
+        <h2 className="font-serif text-2xl">{t("A link instead of a file")}</h2>
+        <CopyBlock wrap label={t("Copy curl command")}>{`curl -F "url=https://example.com/diagram.png" -F "expire=1h" \\
+  ${ORIGIN}/api/v1/upload`}</CopyBlock>
+        <p className="mt-3 text-base text-muted">
+          {t("expire may also be 30m, 12h, 2d, or a clock time. Private addresses are refused.")}
         </p>
       </section>
       <section>
         <h2 className="font-serif text-2xl">Telegram</h2>
-        <p className="mt-2 text-sm text-muted">
-          Send the bot a file. <code>/expire</code> shows your default. <code>/expire 4h</code> changes it. <code>/expire default</code> returns to 1 hour. A caption of <code>45m</code> applies once. Telegram itself stops at 20 MB.
+        <p className="mt-2 text-base text-muted">
+          {t(
+            "Send the bot a file. /expire shows your default. /expire 4h changes it. /expire default returns to 1 hour. A caption of 45m applies once. Telegram itself stops at 20 MB.",
+          )}
         </p>
       </section>
     </article>

@@ -1,4 +1,5 @@
 export type AppEnv = Env & {
+  REPORT_KEY?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   PUBLIC_ORIGIN?: string;
@@ -14,4 +15,5 @@ export type FileRow = {
   delete_token_hash: string;
   source: string;
   downloads: number;
+  object_key?: string;
 };

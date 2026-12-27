@@ -42,6 +42,7 @@ export function parseExpire(input: unknown, now = Date.now()): ExpireResult {
   }
 
   const compact = raw.toLowerCase().replace(/\s+/g, "");
+  if (compact === "permanent" || compact === "never") return { seconds: -1 };
   if (/^\d+$/.test(compact)) {
     return clampSeconds(Number(compact));
   }
@@ -68,12 +69,13 @@ function clampSeconds(seconds: number): ExpireResult {
     return { error: "Keep the file for at least 1 minute." };
   }
   if (seconds > MAX_EXPIRE_SECONDS) {
-    return { error: "7 days is the longest a file can stay." };
+    return { error: "30 days is the longest a file can stay." };
   }
   return { seconds: Math.floor(seconds) };
 }
 
 export function formatDuration(seconds: number): string {
+  if (seconds === -1) return "Permanent";
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
@@ -93,4 +95,12 @@ export function formatRemaining(ms: number): string {
   if (hours > 0) return `${hours}h ${minutes}m ${secs}s`;
   if (minutes > 0) return `${minutes}m ${secs}s`;
   return `${secs}s`;
+}
+
+export function lifetimeSlug(seconds: number): string {
+  if (seconds === -1) return "permanent";
+  if (seconds % 86400 === 0) return seconds / 86400 + "d";
+  if (seconds % 3600 === 0) return seconds / 3600 + "h";
+  if (seconds % 60 === 0) return seconds / 60 + "m";
+  return seconds + "s";
 }

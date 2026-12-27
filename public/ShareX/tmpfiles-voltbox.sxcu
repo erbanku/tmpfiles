@@ -1,0 +1,17 @@
+{
+  "Version": "16.1.0",
+  "Name": "tmpfiles.voltbox.dev (Permanent)",
+  "DestinationType": "ImageUploader, TextUploader, FileUploader",
+  "RequestMethod": "POST",
+  "RequestURL": "https://tmpfiles.voltbox.dev/api/v1/upload?client=sharex&json",
+  "Headers": {
+    "Accept": "application/json"
+  },
+  "Body": "MultipartFormData",
+  "Arguments": {
+    "expire": "permanent"
+  },
+  "FileFormName": "file",
+  "URL": "{json:data.download}",
+  "ErrorMessage": "{json:error}"
+}

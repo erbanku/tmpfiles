@@ -7,12 +7,11 @@ export function originOf(request: Request): string {
 }
 
 export function fileUrls(origin: string, row: Pick<FileRow, "id" | "name">, deleteToken?: string) {
-  const name = encodeURIComponent(row.name);
-  const url = `${origin}/${row.id}/${name}`;
-  const download = `${origin}/dl/${row.id}/${name}`;
+  const download = `${origin}/d/${row.id}`;
   return {
-    url,
+    url: `${origin}/${row.id}`,
     download,
+    short_download: download,
     delete_url: deleteToken ? `${origin}/api/v1/files/${row.id}?token=${encodeURIComponent(deleteToken)}` : undefined,
   };
 }

@@ -1,12 +1,23 @@
+import { splitLocalePath, withLocalePrefix } from "./lib/locale";
+import { DeleteFile } from "./DeleteFile";
+import { addResult, oldestFirst, type UploadGroup } from "./lib/uploadGroup";
+import { TextEditor, FormatPicker } from "./TextShare";
+import { detectFormat, type TextMode } from "./lib/text";
+import { ClientDownloads } from "./ClientDownloads";
+import { CopyBlock } from "./Copy";
+import { useLanguage } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AgentSetup } from "./AgentSetup";
+import { receiverPrompt } from "./lib/transfer";
+import { anonymousName } from "./lib/name";
 import { navigate } from "./App";
-import { formatDuration, formatRemaining, parseExpire } from "./lib/expire";
-import { curlDownloadCommand, formatBytes, formatWhen } from "./lib/format";
-import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES, MAX_FILES, PRESETS } from "./lib/limits";
+import { formatDuration, formatRemaining, lifetimeSlug, parseExpire } from "./lib/expire";
+import { curlDownloadCommand, curlUploadCommand, formatBytes, formatWhen } from "./lib/format";
+import { MAX_BYTES, MAX_FILES, PRESETS } from "./lib/limits";
 import { ORIGIN } from "./lib/host";
 import { renderSVG } from "uqr";
 
-type Mode = "file" | "link";
+type Mode = "file" | "link" | "text";
 type Custom = "duration" | "clock";
 
 type UploadData = {
@@ -16,8 +27,8 @@ type UploadData = {
   id: string;
   name: string;
   size: number;
-  expires: string;
-  expires_in: number;
+  expires: string | null;
+  expires_in: number | null;
 };
 
 type Recent = UploadData;
@@ -26,34 +37,61 @@ type Health = {
   bot?: { configured: boolean; username?: string };
 };
 
+const ANONYMIZE_KEY = "tmpfiles.anonymize";
 const RECENT_KEY = "tmpfiles.recent";
 
-export function Home() {
+function durationParts(value: number) {
+  for (const [scale, unit] of [
+    [86400, "d"],
+    [3600, "h"],
+    [60, "m"],
+  ] as const) {
+    if (value % scale === 0) return [String(value / scale), unit] as const;
+  }
+  return [String(value), "s"] as const;
+}
+
+export function Home({ initial }: { initial: number }) {
+  const preset = PRESETS.some((p) => p.seconds === initial);
+  const [count, suffix] = durationParts(preset ? 21600 : initial);
+  const { t, lang, duration } = useLanguage();
+  const [anonymize, setAnonymize] = useState(() => {
+    try {
+      return localStorage.getItem(ANONYMIZE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  function changeAnonymize(checked: boolean) {
+    setAnonymize(checked);
+    try {
+      localStorage.setItem(ANONYMIZE_KEY, String(checked));
+    } catch {
+      // Keep the in-page choice when browser storage is unavailable.
+    }
+  }
+
   const [mode, setMode] = useState<Mode>("file");
   const [files, setFiles] = useState<File[]>([]);
   const [current, setCurrent] = useState(0);
+  const [text, setText] = useState("");
+  const [formatMode, setFormatMode] = useState<TextMode>("auto");
+  const format = useMemo(() => (formatMode === "auto" ? detectFormat(text) : formatMode), [text, formatMode]);
   const [link, setLink] = useState("");
-  const [seconds, setSeconds] = useState(DEFAULT_EXPIRE_SECONDS);
-  const [custom, setCustom] = useState<Custom | null>(null);
-  const [amount, setAmount] = useState("6");
-  const [unit, setUnit] = useState("h");
+  const [seconds, setSeconds] = useState(initial);
+  const [custom, setCustom] = useState<Custom | null>(preset ? null : "duration");
+  const [amount, setAmount] = useState(count);
+  const [unit, setUnit] = useState<string>(suffix);
   const [clock, setClock] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
-  const [results, setResults] = useState<UploadData[]>([]);
+  const [completedId, setCompletedId] = useState("");
+  const [group, setGroup] = useState<UploadGroup<UploadData>>({ items: [], lastFileAt: null });
   const [recent, setRecent] = useState<Recent[]>(() => readRecent());
   const [health, setHealth] = useState<Health | null>(null);
   const [now, setNow] = useState(Date.now());
-  const [copiedCurl, setCopiedCurl] = useState(false);
-
-  const curlCommand = `curl ${ORIGIN}/api/v1/upload/ --upload-file example.pdf`;
-
-  async function copyCurl() {
-    await navigator.clipboard.writeText(curlCommand);
-    setCopiedCurl(true);
-    window.setTimeout(() => setCopiedCurl(false), 1500);
-  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -82,7 +120,20 @@ export function Home() {
     return "";
   }, [amount, clock, custom, unit]);
 
-  const removesAt = now + seconds * 1000;
+  useEffect(() => {
+    const route = splitLocalePath(location.pathname);
+    if (custom === "clock" || expiryError) {
+      history.replaceState(history.state, "", withLocalePrefix(route.prefix, "/") + location.search + location.hash);
+      return;
+    }
+    const slug = lifetimeSlug(seconds);
+    const path = withLocalePrefix(route.prefix, route.path === "/" && seconds === 3600 ? "/" : "/" + slug);
+    if (location.pathname !== path) history.replaceState(history.state, "", path + location.search + location.hash);
+  }, [seconds, custom, expiryError]);
+  const commandLifetime = custom === "clock" && !expiryError
+    ? new Date(clock).toISOString()
+    : seconds === -1 ? "permanent" : seconds;
+  const removesAt = custom === "clock" ? Date.parse(clock) : now + seconds * 1000;
   const bot = health?.bot?.configured ? health.bot.username : undefined;
 
   function applyPreset(next: number) {
@@ -118,11 +169,16 @@ export function Home() {
 
   async function submit(picked?: File[], pasted?: string) {
     if (progress !== null) return;
-    const active = picked ?? files;
+    const sharingText = !picked && mode === "text";
+    if (sharingText && !text.trim()) return;
+    const active = sharingText
+      ? [new File([text], "note." + format, { type: format === "md" ? "text/markdown" : "text/plain" })]
+      : oldestFirst(picked ?? files);
     const target = pasted ?? link;
-    const isFile = picked ? true : mode === "file";
+    const isFile = !!picked || mode !== "link";
     setError("");
-    setResults([]);
+    const lifetime = custom === "clock" ? new Date(clock).toJSON() : seconds === -1 ? "permanent" : seconds;
+    if (!lifetime || "error" in parseExpire(lifetime)) return setError("Choose a valid lifetime.");
     if (expiryError) {
       setError(expiryError);
       return;
@@ -132,12 +188,12 @@ export function Home() {
       return;
     }
     if (isFile && active.length > MAX_FILES) {
-      setError(`Choose ${MAX_FILES} files at most.`);
+      setError(t("Choose {n} files at most.", { n: MAX_FILES }));
       return;
     }
     const oversized = isFile ? active.filter((item) => item.size > MAX_BYTES) : [];
     if (oversized.length) {
-      setError(`Files must be 3 GB or smaller: ${oversized.map((item) => item.name).join(", ")}`);
+      setError(`${t("Files must be 3 GB or smaller.")} ${oversized.map((item) => item.name).join(", ")}`);
       return;
     }
     if (!isFile && !target.trim()) {
@@ -145,16 +201,32 @@ export function Home() {
       return;
     }
 
-    setFiles(isFile ? active : []);
+    const startedAt = Date.now();
+    let lastSuccess = "";
+    setCompletedId("");
+    setProgress(0);
+    const uploads =
+      anonymize && isFile
+        ? await Promise.all(
+            active.map(async (file) => new File([file], await anonymousName(file.name), { type: file.type })),
+          )
+        : active;
+    setFiles(isFile ? uploads : []);
     const failures: string[] = [];
-    for (const [index, item] of (isFile ? active : [null]).entries()) {
+    for (const [index, item] of (isFile ? uploads : [null]).entries()) {
       setCurrent(index);
       setProgress(0);
       try {
-        const data = item && item.size > MULTIPART_THRESHOLD
-          ? await uploadChunked(item, seconds, setProgress)
-          : await upload(formBody(seconds, item ?? target.trim()), setProgress);
-        setResults((done) => [...done, data]);
+        const data =
+          item && item.size > MULTIPART_THRESHOLD
+            ? await uploadChunked(item, lifetime, setProgress)
+            : await upload(formBody(lifetime, item ?? target.trim(), anonymize && !item), setProgress);
+        const completedAt = Date.now();
+        const sameSelection = !!lastSuccess;
+        lastSuccess = data.id;
+        setGroup((previous) =>
+          addResult(previous, data, startedAt, completedAt, isFile && !sharingText, sameSelection),
+        );
         setRecent((previous) => {
           const next = [data, ...previous.filter((entry) => entry.id !== data.id)].slice(0, MAX_FILES);
           localStorage.setItem(RECENT_KEY, JSON.stringify(next));
@@ -163,12 +235,13 @@ export function Home() {
         if (!item) setLink("");
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : "The upload did not finish.";
-        failures.push(item && active.length > 1 ? `${item.name}: ${message}` : message);
+        failures.push(item && active.length > 1 ? `${item.name}: ${t(message)}` : message);
       }
     }
     setError(failures.join("\n"));
     setFiles([]);
     setProgress(null);
+    setCompletedId(lastSuccess);
   }
 
   const submitRef = useRef(submit);
@@ -179,6 +252,7 @@ export function Home() {
 
   useEffect(() => {
     function onPaste(event: ClipboardEvent) {
+      if (mode === "text" || event.target instanceof HTMLInputElement) return;
       const pasted = clipboardFiles(event.clipboardData);
       if (!pasted.length) return;
       event.preventDefault();
@@ -187,30 +261,55 @@ export function Home() {
     }
     document.addEventListener("paste", onPaste);
     return () => document.removeEventListener("paste", onPaste);
-  }, []);
+  }, [mode]);
 
   return (
     <div className="space-y-8">
       <section>
-        <h1 className="font-serif leading-tight tracking-tight whitespace-nowrap text-ink text-[clamp(1.05rem,5.4vw,3.75rem)]">
-          Leave a file. Take a link.
+        <h1 className="wordmark font-serif italic leading-tight text-ink text-[clamp(1.65rem,7.2vw,3.75rem)]">
+          {t("Leave files. Take links.")}
         </h1>
-        <p className="mt-4 max-w-3xl text-lg text-muted">
-          It is deleted after {formatDuration(seconds)} unless you pick another time.
+        <p className="mt-2 max-w-3xl text-base text-muted">
+          {seconds === -1
+            ? t("Your files will stay available until you delete them. Keep your delete link handy.")
+            : t("Your files will be available for {time}.", { time: duration(formatDuration(seconds), true) })}
         </p>
       </section>
 
       <section className="rounded-3xl border border-line bg-card p-4 shadow-[0_20px_50px_rgb(28_25_21/6%)] sm:p-6">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-2 sm:gap-x-2">
           <Choice active={mode === "file"} onClick={() => setMode("file")}>
-            File
+            {t("File")}
           </Choice>
           <Choice active={mode === "link"} onClick={() => setMode("link")}>
-            Link
+            {t("Link")}
           </Choice>
+          <div className="flex max-w-full items-center gap-2">
+            <Choice active={mode === "text"} onClick={() => setMode("text")}>
+              {t("Text")}
+            </Choice>
+            {mode === "text" && (
+              <FormatPicker mode={formatMode} onMode={setFormatMode} format={format} busy={progress !== null} />
+            )}
+          </div>
+          <label
+            className="ml-auto flex cursor-pointer items-center gap-2 text-sm text-muted"
+            title={t("Replace the filename with a random hash and keep its extension. File contents stay unchanged.")}
+          >
+            <input
+              type="checkbox"
+              className="anonymize-check"
+              checked={anonymize}
+              disabled={progress !== null}
+              onChange={(event) => changeAnonymize(event.target.checked)}
+            />
+            {t("Anonymize filename")}
+          </label>
         </div>
 
-        {mode === "file" ? (
+        {mode === "text" ? (
+          <TextEditor text={text} onText={setText} format={format} busy={progress !== null} />
+        ) : mode === "file" ? (
           <label
             className={`mt-4 flex min-h-52 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 text-center transition ${
               dragOver ? "border-pine bg-pine/5" : "border-line bg-paper/60"
@@ -239,19 +338,26 @@ export function Home() {
               }}
             />
             <span className="font-serif text-2xl break-all text-ink">
-              {files.length === 0 ? "Drop files here" : files.length === 1 ? files[0].name : `${files.length} files`}
+              {files.length === 0
+                ? t("Drop your files here")
+                : files.length === 1
+                  ? files[0].name
+                  : t("{n} files", { n: files.length })}
             </span>
-            <span className="mt-2 text-sm text-muted">
+            <span className="mt-2 text-base text-muted">
               {files.length
                 ? formatBytes(files.reduce((sum, item) => sum + item.size, 0))
-                : `or choose from this device, or paste with Ctrl+V / ⌘V. Up to ${MAX_FILES} files, 3 GB each.`}
+                : t("Choose files from your device or paste with ⌘V or Ctrl+V. Up to {n} files, 3 GB each.", {
+                    n: MAX_FILES,
+                  })}
             </span>
           </label>
         ) : (
           <label className="mt-4 block">
-            <span className="text-sm text-muted">Public http or https link</span>
+            <span className="text-sm text-muted">{t("Public http or https link")}</span>
             <input
               className="mt-2 w-full rounded-2xl border border-line bg-paper px-4 py-3 text-ink"
+              type="url"
               value={link}
               placeholder="https://example.com/notes.pdf"
               onChange={(event) => setLink(event.target.value)}
@@ -271,22 +377,26 @@ export function Home() {
 
         <div className="mt-6">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-sm tracking-[0.12em] text-muted uppercase">Lifetime</h2>
-            <p className="text-sm text-ink">Deletes {formatWhen(removesAt)}</p>
+            <h2 className="text-sm tracking-[0.12em] text-muted uppercase">{t("Lifetime")}</h2>
+            <p className="text-sm text-ink">
+              {expiryError
+                ? ""
+                : seconds === -1
+                  ? t("Never expires")
+                  : t("Deletes {time}", { time: formatWhen(removesAt, lang) })}
+            </p>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             {PRESETS.map((preset) => (
               <button
-                key={preset.label}
+                key={t(preset.label)}
                 type="button"
                 className={`rounded-full px-3 py-1.5 text-sm ${
-                  custom === null && seconds === preset.seconds
-                    ? "bg-ink text-paper"
-                    : "bg-paper-deep text-ink"
+                  custom === null && seconds === preset.seconds ? "bg-ink text-paper" : "bg-paper-deep text-ink"
                 }`}
                 onClick={() => applyPreset(preset.seconds)}
               >
-                {preset.label}
+                {t(preset.label)}
               </button>
             ))}
             <button
@@ -294,156 +404,211 @@ export function Home() {
               className={`rounded-full px-3 py-1.5 text-sm ${custom ? "bg-ink text-paper" : "bg-paper-deep text-ink"}`}
               onClick={() => applyCustom(custom ?? "duration")}
             >
-              Set time
+              {t("Custom")}
             </button>
-          </div>
-
-          {custom ? (
-            <div className="mt-4 rounded-2xl bg-paper px-4 py-4">
-              <div className="flex gap-3 text-sm">
-                <button type="button" className={custom === "duration" ? "text-ink" : "text-muted"} onClick={() => applyCustom("duration")}>
-                  Duration
-                </button>
-                <button type="button" className={custom === "clock" ? "text-ink" : "text-muted"} onClick={() => applyCustom("clock")}>
-                  Clock
-                </button>
-              </div>
-              {custom === "duration" ? (
-                <div className="mt-3 flex gap-2">
-                  <input
-                    className="w-28 rounded-xl border border-line bg-card px-3 py-2"
-                    inputMode="numeric"
-                    value={amount}
-                    aria-label="Amount"
-                    onChange={(event) => onDuration(event.target.value, unit)}
-                  />
-                  <select
-                    className="rounded-xl border border-line bg-card px-3 py-2"
-                    value={unit}
-                    aria-label="Unit"
-                    onChange={(event) => onDuration(amount, event.target.value)}
-                  >
-                    <option value="m">minutes</option>
-                    <option value="h">hours</option>
-                    <option value="d">days</option>
-                  </select>
-                </div>
-              ) : (
-                <input
-                  className="mt-3 w-full rounded-xl border border-line bg-card px-3 py-2"
-                  type="datetime-local"
-                  value={clock}
-                  aria-label="Delete at"
-                  onChange={(event) => onClock(event.target.value)}
-                />
-              )}
-              {expiryError ? <p className="mt-2 text-sm text-danger">{expiryError}</p> : null}
-              <p className="mt-2 text-sm text-muted">From 1 minute to 7 days.</p>
-            </div>
-          ) : null}
-        </div>
-
-        {error ? <p className="mt-4 text-sm whitespace-pre-line text-danger">{error}</p> : null}
-        {progress !== null ? (
-          <div className="mt-4">
-            <div className="h-1.5 overflow-hidden rounded-full bg-paper-deep">
-              <div className="h-full bg-pine" style={{ width: `${progress}%` }} />
-            </div>
-            <p className="mt-2 text-sm break-all text-muted">
-              {files.length > 1 ? `${current + 1} of ${files.length} · ${files[current].name} · ` : ""}
-              {progress < 100 ? `Uploading ${progress}%` : "Storing the file"}
-            </p>
-          </div>
-        ) : null}
-
-      </section>
-
-      {results.length ? (
-        <Results items={results} now={now} />
-      ) : (
-        <div className="flex items-center gap-3 rounded-2xl bg-ink px-4 py-3">
-          <code className="min-w-0 flex-1 truncate text-sm text-paper">{curlCommand}</code>
-          <button
-            type="button"
-            aria-label="Copy curl command"
-            title={copiedCurl ? "Copied" : "Copy curl command"}
-            className="shrink-0 text-paper/80 transition hover:text-paper"
-            onClick={() => void copyCurl()}
-          >
-            {copiedCurl ? <CheckIcon /> : <CopyIcon />}
-          </button>
-        </div>
-      )}
-
-      <section className="grid gap-6 sm:grid-cols-2">
-        <article className={bot ? "" : "sm:col-span-2"}>
-          <h2 className="font-serif text-2xl">On this desk</h2>
-          {recent.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">Uploads from this browser show up here until you clear the site data.</p>
-          ) : (
-            <ul className={`mt-3 grid gap-x-6 gap-y-2 ${bot ? "" : "sm:grid-cols-2"}`}>
-              {recent.map((item) => (
-                <li key={item.id} className="min-w-0 break-words">
+            {custom && (
+              <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-paper px-2 py-1">
+                <div className="flex shrink-0 gap-1 text-sm">
                   <button
                     type="button"
-                    className="text-left text-sm text-ink underline decoration-line underline-offset-4"
-                    onClick={() => navigate(pagePath(item))}
+                    aria-pressed={custom === "duration"}
+                    className={`rounded-full px-2 py-1 ${custom === "duration" ? "bg-paper-deep text-ink" : "text-muted"}`}
+                    onClick={() => applyCustom("duration")}
                   >
-                    {item.name}
+                    {t("Duration")}
                   </button>
-                  <span className="mt-0.5 block text-xs text-muted">Deletes {formatWhen(Date.parse(item.expires))}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
-        {bot ? (
-          <article>
-            <h2 className="font-serif text-2xl">Telegram</h2>
-            <p className="mt-2 text-sm text-muted">
-              Send a file to{" "}
-              <a className="text-pine" href={`https://t.me/${bot}`}>
-                @{bot}
-              </a>
-              . <code>/expire 12h</code> changes your default. A caption of <code>30m</code> covers one file.
+                  <button
+                    type="button"
+                    aria-pressed={custom === "clock"}
+                    className={`rounded-full px-2 py-1 ${custom === "clock" ? "bg-paper-deep text-ink" : "text-muted"}`}
+                    onClick={() => applyCustom("clock")}
+                  >
+                    {t("Clock")}
+                  </button>
+                </div>
+                {custom === "duration" ? (
+                  <div className="flex max-w-full gap-2 text-sm">
+                    <input
+                      className="w-16 shrink-0 rounded-xl border border-line bg-card px-2 py-1"
+                      inputMode="numeric"
+                      value={amount}
+                      aria-label={t("Amount")}
+                      onChange={(event) => onDuration(event.target.value, unit)}
+                    />
+                    <select
+                      className="duration-unit min-w-0 rounded-xl border border-line bg-card py-1"
+                      value={unit}
+                      aria-label={t("Unit")}
+                      onChange={(event) => onDuration(amount, event.target.value)}
+                    >
+                      <option value="s">{t("seconds")}</option>
+                      <option value="m">{t("minutes")}</option>
+                      <option value="h">{t("hours")}</option>
+                      <option value="d">{t("days")}</option>
+                    </select>
+                  </div>
+                ) : (
+                  <input
+                    className="min-w-0 max-w-full rounded-xl border border-line bg-card px-2 py-1 text-sm"
+                    type="datetime-local"
+                    value={clock}
+                    aria-label={t("Delete at")}
+                    onChange={(event) => onClock(event.target.value)}
+                  />
+                )}
+              </div>
+            )}
+            {progress !== null && (
+              <div
+                role="status"
+                className="flex min-w-0 basis-full items-center gap-3 py-1 text-sm text-pine lg:ml-2 lg:flex-1"
+              >
+                <span className="shrink-0 tabular-nums">
+                  {files.length > 1 && `${current + 1}/${files.length} · `}
+                  {progress < 100 ? t("Uploading {n}%", { n: progress }) : t("Storing the file")}
+                </span>
+                <div className="h-1.5 min-w-10 max-w-40 flex-1 overflow-hidden rounded-full bg-paper-deep">
+                  <div className="h-full bg-pine" style={{ width: `${progress}%` }} />
+                </div>
+                {files.length > 1 && (
+                  <span className="min-w-0 truncate text-muted" title={files[current]?.name}>
+                    {files[current]?.name}
+                  </span>
+                )}
+              </div>
+            )}
+            {mode === "text" && (
+              <button
+                type="button"
+                className="ml-auto cursor-pointer rounded-full bg-pine px-4 py-1.5 text-sm text-paper disabled:cursor-default disabled:opacity-50"
+                onClick={() => void submit()}
+                disabled={!text.trim() || !!expiryError || progress !== null}
+              >
+                {t("Share text")}
+              </button>
+            )}
+          </div>
+
+          {custom && (
+            <p className={`mt-2 text-sm ${expiryError ? "text-danger" : "text-muted"}`}>
+              {t(expiryError || "From 1 minute to 30 days.")}
             </p>
-          </article>
-        ) : null}
+          )}
+        </div>
+
+        {error ? <p className="mt-4 text-sm whitespace-pre-line text-danger">{t(error)}</p> : null}
+      </section>
+
+      {group.items.length ? (
+        <Results key={group.items[0].id} items={group.items} now={now} completedId={completedId} />
+      ) : (
+        <CopyBlock label={t(mode === "text" ? "Copy curl command" : "Copy curl command and press Tab to complete the file path")}>
+          {curlUploadCommand(ORIGIN, commandLifetime, anonymize, mode === "text" ? format : undefined)}
+        </CopyBlock>
+      )}
+
+      <AgentSetup />
+      <ClientDownloads />
+
+      {bot ? (
+        <aside className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-5">
+          <h2 className="font-serif text-xl">Telegram</h2>
+          <p className="text-base text-muted">
+            {t("Send a file to")}{" "}
+            <a className="text-pine" href={`https://t.me/${bot}`}>
+              @{bot}
+            </a>
+            {". "}
+            {t("Use /expire 12h to change the default or add 30m as a caption for one file.")}
+          </p>
+        </aside>
+      ) : null}
+
+      <section className="min-w-0">
+        <h2 className="font-serif text-2xl">{t("Your recent uploads")}</h2>
+        {recent.length === 0 ? (
+          <p className="mt-2 text-base text-muted">
+            {t("You’ll find files uploaded from this browser here. Clearing site data removes this list.")}
+          </p>
+        ) : (
+          <ul className="mt-3 grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+            {recent.map((item) => (
+              <li key={item.id} className="min-w-0 border-t border-line/70">
+                <button
+                  type="button"
+                  className="group flex h-full w-full cursor-pointer flex-col items-start gap-1 py-3 text-left"
+                  title={item.name}
+                  onClick={() => openFilePage(item)}
+                >
+                  <span className="max-w-full text-sm text-ink decoration-line underline-offset-4 group-hover:underline [overflow-wrap:anywhere]">
+                    {item.name}
+                  </span>
+                  <span className="text-xs text-muted">
+                    {item.expires
+                      ? t("Deletes {time}", { time: formatWhen(Date.parse(item.expires), lang) })
+                      : t("Permanent")}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );
 }
 
-function Results({ items, now }: { items: UploadData[]; now: number }) {
+function Results({ items, now, completedId }: { items: UploadData[]; now: number; completedId: string }) {
+  const { t, lang } = useLanguage();
   const [removed, setRemoved] = useState<string[]>([]);
-  const [copied, setCopied] = useState("");
-  const live = items.filter((item) => !removed.includes(item.id));
+  const live = items.filter((item) => !removed.includes(item.id) && (!item.expires || Date.parse(item.expires) > now));
+  const commands = live.map((item) => curlDownloadCommand(item.name, item.download));
+  const commandText = commands.join("\n");
+  const [copyNotice, setCopyNotice] = useState("");
+  const attempted = useRef("");
+  useEffect(() => {
+    if (!completedId) {
+      setCopyNotice("");
+      return;
+    }
+    if (attempted.current === completedId || !commandText) return;
+    attempted.current = completedId;
+    async function copyDownloads() {
+      try {
+        await navigator.clipboard.writeText(commandText);
+        setCopyNotice("Copied curl to clipboard.");
+      } catch {
+        setCopyNotice("Click the curl block to copy manually.");
+      }
+    }
+    void copyDownloads();
+  }, [completedId, commandText]);
+
+  useEffect(() => {
+    if (!copyNotice) return;
+    const timer = window.setTimeout(() => setCopyNotice(""), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copyNotice]);
+
   const merged = [
     ["Page", live.map((item) => item.url)],
     ["Direct", live.map((item) => item.download)],
-    ["curl", live.map((item) => curlDownloadCommand(item.name, item.download))],
+    ["curl", commands],
+    ["Receiver prompt", [receiverPrompt(live, lang)]],
   ] as const;
-
-  async function copy(label: string, value: string) {
-    await navigator.clipboard.writeText(value);
-    setCopied(label);
-    window.setTimeout(() => setCopied((current) => (current === label ? "" : current)), 1500);
-  }
 
   return (
     <div className="space-y-4">
-      {items.length > 1 && live.length ? (
+      {copyNotice && (
+        <p role="status" className="text-sm text-pine">
+          {t(copyNotice)}
+        </p>
+      )}
+      {live.length > 1 ? (
         <section className="space-y-3 rounded-3xl border border-line bg-card p-5">
-          <h2 className="font-serif text-3xl">All {live.length} files</h2>
+          <h2 className="font-serif text-3xl">{t("All {n} files", { n: live.length })}</h2>
           {merged.map(([label, lines]) => (
-            <Field
-              key={label}
-              label={label}
-              value={lines.join("\n")}
-              onCopy={() => void copy(label, lines.join("\n"))}
-              copied={copied === label}
-              wrap
-            />
+            <Field key={label} label={label} value={lines.join("\n")} wrap />
           ))}
         </section>
       ) : null}
@@ -455,21 +620,16 @@ function Results({ items, now }: { items: UploadData[]; now: number }) {
 }
 
 function Result({ item, now, onRemoved }: { item: UploadData; now: number; onRemoved: () => void }) {
-  const [copied, setCopied] = useState("");
+  const { t, lang, duration } = useLanguage();
   const [removed, setRemoved] = useState(false);
-  const left = Date.parse(item.expires) - now;
+  const left = item.expires ? Date.parse(item.expires) - now : Infinity;
 
-  async function copy(label: string, value: string) {
-    await navigator.clipboard.writeText(value);
-    setCopied(label);
-    window.setTimeout(() => setCopied((current) => (current === label ? "" : current)), 1500);
-  }
-
+  const [deleteFailed, setDeleteFailed] = useState(false);
   async function remove() {
     if (!item.delete_url) return;
     const response = await fetch(item.delete_url, { method: "DELETE" });
     if (!response.ok) {
-      setCopied("Delete failed");
+      setDeleteFailed(true);
       return;
     }
     setRemoved(true);
@@ -480,14 +640,19 @@ function Result({ item, now, onRemoved }: { item: UploadData; now: number; onRem
     <section className="rounded-3xl border border-line bg-card p-5">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="font-serif text-3xl break-words">{removed ? "Deleted" : item.name}</h2>
+          <h2 className="font-serif text-3xl break-words">{removed ? t("Deleted") : item.name}</h2>
           <p className="mt-1 text-sm text-muted">
-            {formatBytes(item.size)} · {removed ? "Removed now" : `${formatRemaining(left)} left`}
+            {formatBytes(item.size)} ·{" "}
+            {removed
+              ? t("Removed now")
+              : !item.expires
+                ? t("Permanent")
+                : t("{time} left", { time: duration(formatRemaining(left)) })}
           </p>
         </div>
         {removed ? null : (
           <div
-            title="Scan to open on a phone"
+            title={t("Scan to open on a phone")}
             className="shrink-0 rounded-xl bg-paper p-1.5 [&_svg]:block [&_svg]:h-24 [&_svg]:w-24"
             dangerouslySetInnerHTML={{
               __html: renderSVG(item.url, { ecc: "L", border: 0 })
@@ -499,29 +664,20 @@ function Result({ item, now, onRemoved }: { item: UploadData; now: number; onRem
       </div>
       {removed ? null : (
         <div className="mt-4 space-y-3">
-          <Field label="Page" value={item.url} onCopy={() => void copy("Page", item.url)} copied={copied === "Page"} />
-          <Field
-            label="Direct"
-            value={item.download}
-            onCopy={() => void copy("Direct", item.download)}
-            copied={copied === "Direct"}
-          />
-          <Field
-            label="curl"
-            value={curlDownloadCommand(item.name, item.download)}
-            onCopy={() => void copy("curl", curlDownloadCommand(item.name, item.download))}
-            copied={copied === "curl"}
-            wrap
-          />
+          <Field label="Page" value={item.url} />
+          <Field label="Direct" value={item.download} />
+          <Field label="curl" value={curlDownloadCommand(item.name, item.download)} wrap />
+          <Field label="Receiver prompt" value={receiverPrompt([item], lang)} />
+          {deleteFailed && <p role="alert">{t("Delete failed.")}</p>}
           <div className="flex flex-wrap gap-3 pt-1">
-            <button type="button" className="rounded-full bg-pine px-4 py-2 text-sm text-paper" onClick={() => navigate(pagePath(item))}>
-              Open page
+            <button
+              type="button"
+              className="rounded-full bg-pine px-4 py-2 text-sm text-paper"
+              onClick={() => openFilePage(item)}
+            >
+              {t("Open page")}
             </button>
-            {item.delete_url ? (
-              <button type="button" className="rounded-full border border-danger/50 px-4 py-2 text-sm text-danger" onClick={() => void remove()}>
-                Delete now
-              </button>
-            ) : null}
+            {item.delete_url && <DeleteFile name={item.name} remove={remove} />}
           </div>
         </div>
       )}
@@ -529,40 +685,20 @@ function Result({ item, now, onRemoved }: { item: UploadData; now: number; onRem
   );
 }
 
-function Field({
-  label,
-  value,
-  onCopy,
-  copied,
-  wrap = false,
-}: {
-  label: string;
-  value: string;
-  onCopy: () => void;
-  copied: boolean;
-  wrap?: boolean;
-}) {
+function Field({ label, value, wrap = false }: { label: string; value: string; wrap?: boolean }) {
+  const { t } = useLanguage();
   return (
-    <div>
-      <div className="text-xs tracking-[0.12em] text-muted uppercase">{label}</div>
-      <div className="mt-1 flex items-center gap-2 rounded-xl bg-paper px-3 py-2">
-        <code
-          className={`min-w-0 flex-1 text-xs text-ink ${
-            wrap ? "max-h-40 overflow-y-auto whitespace-pre-wrap break-all" : "truncate"
-          }`}
-        >
-          {value}
-        </code>
-        <button
-          type="button"
-          aria-label={`Copy ${label}`}
-          title={copied ? "Copied" : `Copy ${label}`}
-          className="shrink-0 text-pine transition hover:text-pine-deep"
-          onClick={onCopy}
-        >
-          {copied ? <CheckIcon /> : <CopyIcon />}
-        </button>
-      </div>
+    <div className="space-y-1">
+      <div className="text-xs tracking-[0.12em] text-muted uppercase">{t(label)}</div>
+      <CopyBlock
+        compact
+        light
+        clamp={label === "Receiver prompt"}
+        wrap={wrap}
+        label={t("Copy {label}", { label: t(label) })}
+      >
+        {value}
+      </CopyBlock>
     </div>
   );
 }
@@ -571,7 +707,8 @@ function Choice({ active, onClick, children }: { active: boolean; onClick: () =>
   return (
     <button
       type="button"
-      className={`rounded-full px-4 py-1.5 text-sm ${active ? "bg-ink text-paper" : "text-muted"}`}
+      aria-pressed={active}
+      className={`rounded-full px-2 py-1.5 text-sm sm:px-4 ${active ? "bg-ink text-paper" : "text-muted"}`}
       onClick={onClick}
     >
       {children}
@@ -581,7 +718,11 @@ function Choice({ active, onClick, children }: { active: boolean; onClick: () =>
 
 const MULTIPART_THRESHOLD = 90 * 1024 * 1024;
 
-async function uploadChunked(file: File, expireSeconds: number, onProgress: (value: number) => void): Promise<UploadData> {
+async function uploadChunked(
+  file: File,
+  expireSeconds: number | string,
+  onProgress: (value: number) => void,
+): Promise<UploadData> {
   const startResponse = await fetch("/api/v1/upload/multipart/start", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -641,10 +782,19 @@ async function uploadChunked(file: File, expireSeconds: number, onProgress: (val
   return donePayload.data;
 }
 
-function uploadPart(id: string, uploadId: string, partNumber: number, blob: Blob, onBytes: (loaded: number) => void): Promise<string> {
+function uploadPart(
+  id: string,
+  uploadId: string,
+  partNumber: number,
+  blob: Blob,
+  onBytes: (loaded: number) => void,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", `/api/v1/upload/multipart/${id}/part?upload_id=${encodeURIComponent(uploadId)}&part=${partNumber}`);
+    request.open(
+      "POST",
+      `/api/v1/upload/multipart/${id}/part?upload_id=${encodeURIComponent(uploadId)}&part=${partNumber}`,
+    );
     request.upload.onprogress = (event) => {
       if (event.lengthComputable) onBytes(event.loaded);
     };
@@ -661,8 +811,9 @@ function uploadPart(id: string, uploadId: string, partNumber: number, blob: Blob
   });
 }
 
-function formBody(expireSeconds: number, source: File | string): FormData {
+function formBody(expireSeconds: number | string, source: File | string, anonymize: boolean): FormData {
   const body = new FormData();
+  if (anonymize) body.set("anonymize", "1");
   body.set("expire", String(expireSeconds));
   body.set(typeof source === "string" ? "url" : "file", source);
   return body;
@@ -692,24 +843,6 @@ function upload(body: FormData, onProgress: (value: number) => void): Promise<Up
   });
 }
 
-
-function CopyIcon() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="9" y="9" width="13" height="13" rx="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  );
-}
-
 function readRecent(): Recent[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as Recent[];
@@ -732,7 +865,10 @@ const PASTE_EXTENSIONS: Record<string, string> = {
 function normalizePastedFile(file: File): File {
   const named = file.name.trim()
     ? file
-    : new File([file], `paste.${PASTE_EXTENSIONS[file.type] ?? "bin"}`, { type: file.type, lastModified: file.lastModified });
+    : new File([file], `paste.${PASTE_EXTENSIONS[file.type] ?? "bin"}`, {
+        type: file.type,
+        lastModified: file.lastModified,
+      });
   const stamp = Math.floor(Date.now() / 1000);
   const dot = named.name.lastIndexOf(".");
   const stamped = dot > 0 ? `${named.name.slice(0, dot)}-${stamp}${named.name.slice(dot)}` : `${named.name}-${stamp}`;
@@ -743,12 +879,13 @@ function clipboardFiles(data: DataTransfer | null): File[] {
   if (!data) return [];
   const found = data.files.length
     ? Array.from(data.files)
-    : Array.from(data.items, (item) => (item.kind === "file" ? item.getAsFile() : null)).filter((file) => file !== null);
+    : Array.from(data.items, (item) => (item.kind === "file" ? item.getAsFile() : null)).filter(
+        (file) => file !== null,
+      );
   return found.map(normalizePastedFile);
 }
 
-function pagePath(item: UploadData): string {
-  const parsed = new URL(item.url);
+function openFilePage(item: UploadData) {
   const token = item.delete_url ? new URL(item.delete_url).searchParams.get("token") : null;
-  return `${parsed.pathname}${token ? `#t=${encodeURIComponent(token)}` : ""}`;
+  navigate(new URL(item.url).pathname, { deleteToken: token ?? undefined });
 }

@@ -17,6 +17,8 @@ describe("parseExpire", () => {
     expect(parseExpire("90", NOW)).toEqual({ seconds: 90 });
     expect(parseExpire("30m", NOW)).toEqual({ seconds: 1800 });
     expect(parseExpire("4 hours", NOW)).toEqual({ seconds: 14400 });
+    expect(parseExpire("permanent")).toEqual({ seconds: -1 });
+    expect(parseExpire("30d")).toEqual({ seconds: 2592000 });
     expect(parseExpire("2d", NOW)).toEqual({ seconds: 172800 });
   });
 
@@ -28,8 +30,8 @@ describe("parseExpire", () => {
     expect(parseExpire("30s", NOW)).toEqual({
       error: "Keep the file for at least 1 minute.",
     });
-    expect(parseExpire("8d", NOW)).toEqual({
-      error: "7 days is the longest a file can stay.",
+    expect(parseExpire("31d", NOW)).toEqual({
+      error: "30 days is the longest a file can stay.",
     });
     expect(parseExpire("2026-11-24T11:00:00.000Z", NOW)).toEqual({
       error: "Keep the file for at least 1 minute.",

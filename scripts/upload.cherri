@@ -1,0 +1,25 @@
+#include 'actions/web'
+#include 'actions/sharing'
+#include 'actions/text'
+#define name __NAME__
+#define inputs file, image, pdf, media
+#define from sharesheet, quickactions
+#define quickactions finder
+#define noinput askfor file
+#define color teal
+#define glyph cloud
+
+@links = []
+for item in ShortcutInput {
+  const response = formRequest("__ORIGIN__/api/v1/upload?client=shortcuts&expire=permanent&json", "POST", {"file":item})
+  const dict = getDictionary(response)
+  const link = getValue(dict, "data.download")
+  if !link {
+    show("Upload failed. Try the website for files over 90 MB.")
+    stop()
+  }
+  @links += link
+}
+const joined = joinText(@links)
+setClipboard(joined)
+show(joined)

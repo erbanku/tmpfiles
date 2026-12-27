@@ -1,8 +1,15 @@
 @import "tailwindcss";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/newsreader/standard.css";
+@import "@fontsource-variable/newsreader/standard-italic.css";
+@import "lxgw-wenkai-webfont/lxgwwenkai-regular.css";
 
 @theme {
-  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Fraunces", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", "SFMono-Regular", Consolas, monospace;
+  --text-xs: 0.9375rem;
+  --text-sm: 1.0625rem;
+  --text-base: 1.1875rem;
+  --font-serif: "Newsreader Variable", "LXGW WenKai", "Songti SC", ui-serif, Georgia, serif;
   --color-paper: #f3efe6;
   --color-paper-deep: #e7e0d2;
   --color-card: #fbf8f2;
@@ -26,15 +33,217 @@ body {
   margin: 0;
   min-height: 100vh;
   font-family: var(--font-serif);
+  font-weight: 450;
+  font-size: var(--text-base);
+  line-height: 1.55;
+  font-style: italic;
 }
 
 button,
 input,
 select {
-  font: inherit;
+  font-family: inherit;
 }
 
 :focus-visible {
   outline: 2px solid var(--color-brass);
   outline-offset: 2px;
+}
+
+.duration-unit {
+  appearance: none;
+  width: 8.5rem;
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: 0.875rem 2.25rem;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%235f584e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.875rem center;
+}
+
+@supports (appearance: base-select) {
+  .duration-unit,
+  .duration-unit::picker(select) {
+    appearance: base-select;
+  }
+
+  .duration-unit {
+    align-items: center;
+    padding-right: 0.875rem;
+    background-image: none;
+  }
+
+  .duration-unit::picker-icon {
+    content: "";
+    width: 0.46rem;
+    height: 0.46rem;
+    margin: -0.2rem 0.2rem 0 auto;
+    border: solid var(--color-muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+
+  .duration-unit:open::picker-icon {
+    margin-top: 0.2rem;
+    transform: rotate(225deg);
+  }
+
+  .duration-unit::picker(select) {
+    margin-block: 6px;
+    padding: 4px;
+    border: 1px solid var(--color-line);
+    border-radius: 14px;
+    background: var(--color-card);
+    color: var(--color-ink);
+    box-shadow: 0 8px 24px rgb(28 25 21 / 12%);
+  }
+
+  .duration-unit option {
+    padding: 8px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+  }
+
+  .duration-unit option:is(:hover, :focus-visible) {
+    background: var(--color-paper-deep);
+    outline-offset: -2px;
+  }
+
+  .duration-unit option:checked {
+    color: var(--color-paper);
+    background: var(--color-ink);
+  }
+
+  .duration-unit option::checkmark {
+    order: 1;
+    margin-left: auto;
+  }
+}
+
+.anonymize-check {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--color-muted);
+  border-radius: 6px;
+  background: var(--color-paper);
+  cursor: pointer;
+}
+
+.anonymize-check:checked {
+  border-color: var(--color-ink);
+  background: var(--color-ink) center no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='m3 7 2.6 2.6L11 4' fill='none' stroke='%23fbf8f2' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+@media (forced-colors: active) {
+  .anonymize-check {
+    appearance: auto;
+  }
+}
+
+.font-serif {
+  font-weight: 550;
+  font-optical-sizing: auto;
+}
+
+:lang(zh-CN).font-serif {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.wordmark {
+  font-weight: 640;
+  letter-spacing: -0.055em;
+}
+
+.language-picker::picker(select) {
+  font-family: var(--font-serif);
+}
+
+.terms-row {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 1.25rem;
+}
+
+.terms-row h2 {
+  font-family: var(--font-serif);
+  font-weight: 550;
+  font-size: 1.375rem;
+  line-height: 1.25;
+}
+
+@media (min-width: 52rem) {
+  .terms-row {
+    grid-template-columns: 30% 1fr;
+    gap: 2rem;
+    padding-block: 1.5rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    --text-base: 1.125rem;
+  }
+}
+
+:lang(zh-CN) {
+  font-synthesis: none;
+}
+
+.code-editor,
+input[type="url"],
+pre,
+code {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-style: normal;
+  font-size: 0.9375rem;
+}
+
+.duration-unit.format-picker {
+  width: auto;
+  max-width: 100%;
+  field-sizing: content;
+  border-radius: 999px;
+}
+.format-picker::picker(select) {
+  min-width: 12rem;
+  max-height: min(22rem, 50vh);
+}
+textarea {font-family:inherit; font-style:inherit;}
+
+@media (max-width: 40rem) {
+  .duration-unit.format-picker {
+    padding-inline: 0.55rem 1.7rem;
+    background-position: right 0.4rem center;
+  }
+  @supports (appearance: base-select) {
+    .duration-unit.format-picker { padding-right: 0.45rem; }
+  }
+}
+
+.file-action {
+  @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-pine/30 bg-card px-4 py-2 text-sm font-medium text-pine no-underline shadow-sm transition-colors;
+}
+
+.file-action:is(:hover, :focus-visible):not(:disabled) {
+  @apply border-pine/60 bg-pine/10;
+}
+
+.file-action:is(.file-action-primary, [data-copied="true"], [aria-expanded="true"]) {
+  @apply border-pine bg-pine text-paper;
+}
+
+.file-action:is(.file-action-primary, [data-copied="true"], [aria-expanded="true"]):is(:hover, :focus-visible):not(:disabled) {
+  @apply border-pine-deep bg-pine-deep;
+}
+
+.file-action:active:not(:disabled) {
+  @apply translate-y-px shadow-none;
+}
+
+.file-action:disabled {
+  cursor: not-allowed;
 }

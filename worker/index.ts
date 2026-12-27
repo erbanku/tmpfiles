@@ -1,9 +1,14 @@
+import { isLocale, splitLocalePath } from "../src/lib/locale";
+import { textFormat, PREVIEW_BYTES } from "../src/lib/text";
+import { senderPrompt } from "../src/lib/transfer";
+import { monthly, statsResponse } from "./report";
+import { expiry, isoExpiry, utcSecond } from "./lifetime";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { formatDuration, parseExpire } from "../src/lib/expire";
 import { curlDownloadCommand, formatBytes } from "../src/lib/format";
 import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES, MAX_FILES } from "../src/lib/limits";
-import { safeName } from "../src/lib/name";
+import { anonymousName, safeName } from "../src/lib/name";
 import type { AppEnv, FileRow } from "./env";
 import {
   bodyWithLength,
@@ -17,7 +22,7 @@ import {
   readPublicUrl,
 } from "./http";
 import { hashMatches, randomToken } from "./secret";
-import { consumeRateLimit, deleteFile, ensureSchema, getFile, insertFile, purgeExpired } from "./store";
+import { consumeRateLimit, deleteFile, ensureSchema, getFile, insertFile, purgeExpired, uploadSource } from "./store";
 import { registerMultipart } from "./multipart";
 import { botUsername, handleTelegram } from "./telegram";
 
@@ -28,6 +33,8 @@ app.use("*", async (c, next) => {
   await ensureSchema(c.env);
   await next();
 });
+
+app.get("/api/internal/storage", c => statsResponse(c.req.raw, c.env));
 
 app.get("/api/v1/health", async (c) => {
   const username = await botUsername(c.env).catch(() => undefined);
@@ -67,11 +74,11 @@ async function rawUpload(c: {
     const payload = await bodyWithLength(c.req.raw.body, length);
     const deleteToken = randomToken();
     const row = await insertFile(c.env, {
-      name: safeName(decodeURIComponent(rawName)),
+      name: c.req.query("anonymize") === "1" ? await anonymousName(rawName) : safeName(rawName),
       size: payload.size,
       contentType: c.req.header("content-type")?.split(";")[0]?.trim() || "application/octet-stream",
-      source: "web",
-      expiresAt: Date.now() + expire.seconds * 1000,
+      source: uploadSource(c.req.query("client")),
+      seconds: expire.seconds,
       deleteToken,
       body: payload.body,
     });
@@ -86,8 +93,11 @@ async function rawUpload(c: {
   }
 }
 
+app.put("/api/v1/upload/", (c) => rawUpload(c));
 app.put("/api/v1/upload", (c) => rawUpload(c));
 app.put("/api/v1/upload/:name", (c) => rawUpload(c));
+app.put("/", (c) => rawUpload(c));
+app.put("/:name", (c) => rawUpload(c));
 app.post("/api/v1/upload/raw", (c) => rawUpload(c));
 app.post("/api/v1/upload/raw/:name", (c) => rawUpload(c));
 
@@ -114,7 +124,7 @@ app.post("/api/v1/upload", async (c) => {
     }
     return null;
   };
-  const expire = parseExpire(field("expire"));
+  const expire = parseExpire(field("expire") || c.req.query("expire"));
   if ("error" in expire) return error(expire.error, 400);
 
   try {
@@ -135,11 +145,11 @@ app.post("/api/v1/upload", async (c) => {
         for (const file of files) {
           const deleteToken = randomToken();
           const row = await insertFile(c.env, {
-            name: safeName(file.name),
+            name: field("anonymize") === "1" ? await anonymousName(file.name) : safeName(file.name),
             size: file.size,
             contentType: file.type || "application/octet-stream",
-            source: "web",
-            expiresAt: Date.now() + expire.seconds * 1000,
+            source: uploadSource(c.req.query("client")),
+            seconds: expire.seconds,
             deleteToken,
             body: file.stream(),
           });
@@ -159,11 +169,11 @@ app.post("/api/v1/upload", async (c) => {
       const payload = await bodyWithLength(remote.body ?? new ReadableStream(), declared);
       const deleteToken = randomToken();
       const row = await insertFile(c.env, {
-        name: sourceName,
+        name: field("anonymize") === "1" ? await anonymousName(sourceName) : sourceName,
         size: payload.size,
         contentType: remote.headers.get("content-type")?.split(";")[0]?.trim() || "application/octet-stream",
         source: "url",
-        expiresAt: Date.now() + expire.seconds * 1000,
+        seconds: expire.seconds,
         deleteToken,
         body: payload.body,
       });
@@ -193,12 +203,42 @@ app.get("/api/v1/files/:id", async (c) => {
       size: row.size,
       content_type: row.content_type,
       created_at: new Date(row.created_at).toISOString(),
-      expires_at: new Date(row.expires_at).toISOString(),
+      expires_at: isoExpiry(row.expires_at),
       downloads: row.downloads,
       url: links.url,
       download: links.download,
+      short_download: links.short_download,
     },
   });
+});
+
+app.get("/api/v1/files/:id/text",async c=>{
+  const row=await liveFile(c.env,c.req.param("id"));
+  if(row instanceof Response)return row;
+  if(!textFormat(row.name,row.content_type)||row.size>PREVIEW_BYTES)return error("Preview unavailable.",415);
+  const object=await c.env.BUCKET.get(row.object_key ?? `files/${row.id}`);
+  if(!object)return error("That file is already gone.",404);
+  return new Response(object.body,{headers:{
+    "content-type":"text/plain; charset=utf-8",
+    "cache-control":"private, no-store",
+    "content-security-policy":"sandbox; default-src 'none'",
+    "x-content-type-options":"nosniff"
+  }});
+});
+
+app.post("/api/v1/files/:id/extend", async c => {
+  const id = c.req.param("id");
+  const body = await c.req.json<{expire?: unknown}>().catch(() => null);
+  if (typeof body?.expire !== "string" && typeof body?.expire !== "number") return error("Choose a lifetime.",400);
+  const now = Date.now();
+  const parsed = parseExpire(body.expire, now);
+  if ("error" in parsed) return error(parsed.error,400);
+  const until = expiry(parsed.seconds, now);
+  const result = await c.env.DB.prepare(
+    "UPDATE files SET expires_at=? WHERE id=? AND expires_at > ? AND expires_at < ?"
+  ).bind(until,id,now,until).run();
+  if (!result.meta.changes) return error("Choose a later expiry for an active file.",409);
+  return json({status:"success", data:{expires_at:isoExpiry(until)}});
 });
 
 app.delete("/api/v1/files/:id", async (c) => {
@@ -213,10 +253,33 @@ app.delete("/api/v1/files/:id", async (c) => {
   return json({ status: "success" });
 });
 
-app.get("/dl/:id/:name", async (c) => {
-  const row = await liveFile(c.env, c.req.param("id"));
+app.on("GET", [
+  "/d/:id", "/d/:id/:name", "/dl/:id/:name", "/:lifetime/dl/:id/:name",
+  "/:lifetime/dl/:date/:time/:name", "/:lifetime/:date/:time/:name",
+], async (c) => {
+  const slug = c.req.param("lifetime");
+  const limit = parseExpire(slug);
+  if (slug && (!/^(permanent|\d+[smhd])$/.test(slug) || "error" in limit)) {
+    return error("Invalid download lifetime.", 404);
+  }
+  const { date, time, name } = c.req.param();
+  let id = c.req.param("id");
+  if (date && time) {
+    const stamp = utcSecond(date, time);
+    if (stamp === null) return error("Invalid UTC timestamp.", 404);
+    const ms = c.req.query("ms");
+    if (ms !== undefined && !/^\d{3}$/.test(ms)) return error("Invalid timestamp.", 404);
+    id = ms ? String(stamp) + ms : await c.env.DB.prepare(
+      "SELECT id FROM download_paths WHERE stamp=? AND name=?"
+    ).bind(stamp, name).first<string>("id") ?? "";
+  }
+  const row = await liveFile(c.env, id);
   if (row instanceof Response) return row;
-  const object = await c.env.BUCKET.get(`files/${row.id}`);
+  if (date && name !== row.name) return error("File not found.", 404);
+  if (slug && "seconds" in limit && limit.seconds > 0 && Date.now() >= row.created_at + limit.seconds * 1000) {
+    return error("This download link has expired.", 410);
+  }
+  const object = await c.env.BUCKET.get(row.object_key ?? `files/${row.id}`);
   if (!object) return error("That file is already gone.", 404);
   c.executionCtx.waitUntil(
     c.env.DB.prepare("UPDATE files SET downloads = downloads + 1 WHERE id = ?").bind(row.id).run(),
@@ -227,6 +290,7 @@ app.get("/dl/:id/:name", async (c) => {
   headers.set("content-disposition", contentDisposition(row.name, row.content_type));
   headers.set("content-length", String(object.size));
   headers.set("cache-control", "private, no-store");
+  headers.set("content-security-policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'");
   headers.set("x-content-type-options", "nosniff");
   return new Response(object.body, { headers });
 });
@@ -243,7 +307,7 @@ function wantsJson(request: Request): boolean {
   return accept.includes("application/json") || new URL(request.url).searchParams.has("json");
 }
 
-type Saved = { row: { id: string; name: string; size: number; expires_at: number }; deleteToken: string };
+type Saved = { row: { id: string; name: string; size: number; created_at: number; expires_at: number }; deleteToken: string };
 
 function stored(request: Request, row: Saved["row"], deleteToken: string, seconds: number) {
   return storedAll(request, [{ row, deleteToken }], seconds);
@@ -255,13 +319,13 @@ function storedAll(request: Request, saved: Saved[], seconds: number) {
     id: row.id,
     name: row.name,
     size: row.size,
-    expires: new Date(row.expires_at).toISOString(),
-    expires_in: seconds,
+    expires: isoExpiry(row.expires_at),
+    expires_in: seconds === -1 ? null : seconds,
   }));
   if (isCli(request) && !wantsJson(request)) {
     const blocks = items.map((item) =>
       [
-        `${item.name} · ${formatBytes(item.size)} · keeps for ${formatDuration(seconds)} (until ${item.expires.replace("T", " ").slice(0, 19)} UTC)`,
+        !item.expires ? `${item.name} · ${formatBytes(item.size)} · Permanent` : `${item.name} · ${formatBytes(item.size)} · keeps for ${formatDuration(seconds)} (until ${item.expires.replace("T", " ").slice(0, 19)} UTC)`,
         "",
         `page      ${item.url}`,
         `download  ${item.download}`,
@@ -316,8 +380,47 @@ function publicMessage(cause: unknown): string {
 }
 
 export default {
-  fetch: (request, env, ctx) => app.fetch(request, env, ctx),
+  async fetch(request, env, ctx) {
+    const path = new URL(request.url).pathname;
+    if (request.method === "PUT" && /^\/[^/]*$/.test(path)) return app.fetch(request, env, ctx);
+    const route = splitLocalePath(path);
+    if (route.path === "/agents.md" || route.path === "/agents.txt") {
+      const requested = route.locale ?? new URL(request.url).searchParams.get("lang");
+      const lang = isLocale(requested) ? requested : "en";
+      if (!route.locale && requested === "en") {
+        const target = new URL(path, request.url);
+        return Response.redirect(target.href, 308);
+      }
+      const prompt = senderPrompt(originOf(request), lang);
+      if (route.path === "/agents.txt") {
+        return new Response(prompt, { headers: { "Content-Type": "text/plain; charset=utf-8", "Content-Language": lang } });
+      }
+      if (request.headers.get("accept")?.includes("text/html")) {
+        const page = await env.ASSETS.fetch(new Request(new URL("/", request.url), request));
+        const html = new Response(page.body, page);
+        html.headers.append("Vary", "Accept");
+        return html;
+      }
+      const title = { en: "File transfers", it: "Trasferimento file", de: "Dateiübertragungen", "zh-CN": "文件传输" }[lang];
+      const body = prompt.split("\n")
+        .map(line => line.startsWith("curl ") ? ["```sh", line, "```"].join("\n") : line)
+        .join("\n\n");
+      return new Response("# tmpfiles · " + title + "\n\n" + body + "\n", {
+        headers: { "Content-Type": "text/markdown; charset=utf-8", "Content-Language": lang, "Vary": "Accept" },
+      });
+    }
+    if (route.locale && (request.method === "GET" || request.method === "HEAD")) {
+      const page = await env.ASSETS.fetch(new Request(new URL("/", request.url), { method: request.method }));
+      const response = new Response(page.body, page);
+      response.headers.set("Content-Language", route.locale);
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    }
+    if (!/^\/(?:api|telegram|d|dl|[^/]+\/dl|[^/]+\/\d{8}\/\d{6})(?:\/|$)/.test(path)) return env.ASSETS.fetch(request);
+    return app.fetch(request, env, ctx);
+  },
   scheduled: (_controller, env, ctx) => {
+    ctx.waitUntil(monthly(env, new Date(_controller.scheduledTime)));
     ctx.waitUntil(
       purgeExpired(env).catch((purgeError: unknown) => {
         console.log(

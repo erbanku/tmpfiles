@@ -5,7 +5,7 @@ import { safeName } from "../src/lib/name";
 import type { AppEnv } from "./env";
 import { clientIp, error, json } from "./http";
 import { randomToken } from "./secret";
-import { consumeRateLimit, insertRow, uniqueId } from "./store";
+import { consumeRateLimit, insertRow, reserve, keyFor, LARGE_FILE_BYTES } from "./store";
 
 export const PART_SIZE = 32 * 1024 * 1024;
 
@@ -16,15 +16,11 @@ type StartBody = {
   expire?: unknown;
 };
 
-function keyOf(id: string): string {
-  return `files/${id}`;
-}
-
 function validId(id: string): boolean {
   return /^[A-Za-z0-9]{8,32}$/.test(id);
 }
 
-type Stored = (request: Request, row: { id: string; name: string; size: number; expires_at: number }, deleteToken: string, seconds: number) => Response;
+type Stored = (request: Request, row: { id: string; name: string; size: number; created_at: number; expires_at: number }, deleteToken: string, seconds: number) => Response;
 
 export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Stored) {
   app.post("/api/v1/upload/multipart/start", async (c) => {
@@ -38,14 +34,16 @@ export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Store
       return error("Send JSON with name, size, and expire.", 400);
     }
     const size = Number(body.size);
-    if (!Number.isFinite(size) || size <= 0) return error("That file is empty.", 400);
+    if (!Number.isSafeInteger(size) || size <= 0) return error("That file is empty.", 400);
     if (size > MAX_BYTES) return error("Files must be 3 GB or smaller.", 413);
     const expire = parseExpire(body.expire);
     if ("error" in expire) return error(expire.error, 400);
 
-    const id = await uniqueId(c.env);
-    const upload = await c.env.BUCKET.createMultipartUpload(keyOf(id), {
+    const name = safeName(typeof body.name === "string" ? body.name : "file");
+    const { id, key } = await reserve(c.env, name, "web", size);
+    const upload = await c.env.BUCKET.createMultipartUpload(key, {
       httpMetadata: { contentType: body.content_type || "application/octet-stream" },
+      customMetadata: { declaredSize: String(size) },
     });
     const deleteToken = randomToken();
     return json({
@@ -69,7 +67,7 @@ export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Store
       return error("That part is not valid.", 400);
     }
     if (!c.req.raw.body) return error("That part is empty.", 400);
-    const upload = c.env.BUCKET.resumeMultipartUpload(keyOf(id), uploadId);
+    const upload = c.env.BUCKET.resumeMultipartUpload(await keyFor(c.env,id), uploadId);
     try {
       const part = await upload.uploadPart(partNumber, c.req.raw.body);
       return json({ status: "success", data: { etag: part.etag, part_number: partNumber } });
@@ -110,19 +108,24 @@ export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Store
       return error("Some parts are not valid.", 400);
     }
 
-    const upload = c.env.BUCKET.resumeMultipartUpload(keyOf(id), body.upload_id);
+    const key = await keyFor(c.env,id);
+    const upload = c.env.BUCKET.resumeMultipartUpload(key, body.upload_id);
     try {
       const object = await upload.complete(parts);
       if (object.size > MAX_BYTES) {
-        await c.env.BUCKET.delete(keyOf(id));
+        await c.env.BUCKET.delete(key);
         return error("Files must be 3 GB or smaller.", 413);
       }
+      if (object.customMetadata?.declaredSize && (object.size > LARGE_FILE_BYTES) !== key.startsWith("large/")) {
+        await c.env.BUCKET.delete(key);
+        return error("That upload did not finish. Start it again.", 400);
+      }
       const row = await insertRow(c.env, id, {
-        name: safeName(typeof body.name === "string" && body.name ? body.name : "file"),
+        name: key.startsWith("files/") ? safeName(body.name || "file") : key.slice(key.indexOf("_")+1),
         size: object.size,
         contentType: body.content_type || "application/octet-stream",
         source: "web",
-        expiresAt: Date.now() + expire.seconds * 1000,
+        seconds: expire.seconds,
         deleteToken: token,
       });
       return stored(c.req.raw, row, token, expire.seconds);
@@ -142,7 +145,7 @@ export function registerMultipart(app: Hono<{ Bindings: AppEnv }>, stored: Store
       uploadId = "";
     }
     if (!uploadId) return error("The upload id is missing.", 400);
-    const upload = c.env.BUCKET.resumeMultipartUpload(keyOf(id), uploadId);
+    const upload = c.env.BUCKET.resumeMultipartUpload(await keyFor(c.env,id), uploadId);
     await upload.abort().catch(() => undefined);
     return json({ status: "success" });
   });

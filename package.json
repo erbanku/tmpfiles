@@ -23,9 +23,15 @@
     "deploy:all": "pnpm build && wrangler deploy && node scripts/deploy-work.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@fontsource-variable/newsreader": "^6.0.0",
     "hono": "4.13.21",
+    "lowlight": "^3.3.0",
+    "lxgw-wenkai-webfont": "^1.7.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "uqr": "0.1.2"
   },
   "devDependencies": {

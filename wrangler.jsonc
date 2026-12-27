@@ -19,7 +19,7 @@
   "assets": {
     "not_found_handling": "single-page-application",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/dl/*", "/telegram", "/telegram/*"]
+    "run_worker_first": ["/*", "!/assets/*"]
   },
   "routes": [
     {
@@ -27,6 +27,7 @@
       "custom_domain": true
     }
   ],
+  "send_email": [{ "name": "MAIL" }],
   "triggers": {
     "crons": ["*/15 * * * *"]
   },
@@ -46,11 +47,17 @@
   ],
   "env": {
     "work": {
+      "send_email": [],
+      "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "tmpfiles" }],
       "account_id": "ef0cf0444da02f9c13301f843273c25e",
       "vars": {
         "PUBLIC_ORIGIN": "https://tmpfiles.voltbox.dev"
       },
       "routes": [
+        {
+          "pattern": "tmp.voltbox.dev",
+          "custom_domain": true
+        },
         {
           "pattern": "tmpfiles.voltbox.dev",
           "custom_domain": true
