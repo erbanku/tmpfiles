@@ -275,3 +275,12 @@ body:lang(ug), h1:lang(ug) {
   font-style: normal;
   letter-spacing: normal;
 }
+
+.duration-unit:lang(ug):not(.format-picker) {
+  width: 6.25rem;
+  padding-inline-start: 0.625rem;
+}
+
+.duration-unit:lang(ug):not(.format-picker)::picker-icon {
+  margin-inline: auto 0;
+}
