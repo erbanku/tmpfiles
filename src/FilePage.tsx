@@ -1,3 +1,4 @@
+import { mediaType } from "./lib/media";
 import { DeleteFile } from "./DeleteFile";
 import { SharedText } from "./TextShare";
 import { textFormat, PREVIEW_BYTES } from "./lib/text";
@@ -26,6 +27,7 @@ export function FilePage({ id }: { id: string }) {
   const { lang, t, duration: durationText } = useLanguage();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [now, setNow] = useState(Date.now());
+  const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [duration, setDuration] = useState("604800");
   const [custom, setCustom] = useState("12h");
@@ -80,7 +82,8 @@ export function FilePage({ id }: { id: string }) {
   const file = state.file;
   const expires = file.expires_at ? Date.parse(file.expires_at) : Infinity;
   const left = expires - now;
-  const format = textFormat(file.name, file.content_type);
+  const media = mediaType(file.name, file.content_type);
+  const format = !media && textFormat(file.name, file.content_type);
 
   const value = duration === "custom" ? custom : duration;
   const parsed = parseExpire(value, now);
@@ -141,6 +144,16 @@ export function FilePage({ id }: { id: string }) {
       <p className="mt-3 text-muted">
         {formatBytes(file.size)} · {file.content_type} · {file.downloads} {t("downloads")}
       </p>
+      {media && left > 0 && (
+        failed ? (
+          <p className="my-4 text-muted">{t("Preview unavailable. Download the original file to view it.")}</p>
+        ) : media.startsWith("audio/") ? (
+          <audio className="mt-5 w-full" controls preload="metadata" src={file.download} onError={() => setFailed(true)} />
+        ) : (
+          <video className="mt-5 max-h-[60vh] w-full rounded-xl bg-black" controls playsInline preload="metadata"
+            src={file.download} onError={() => setFailed(true)} />
+        )
+      )}
       {format &&
         left > 0 &&
         (file.size <= PREVIEW_BYTES ? (
@@ -155,7 +168,7 @@ export function FilePage({ id }: { id: string }) {
         {file.expires_at ? t("Deletes {time}", { time: formatWhen(expires, lang) }) : t("Never expires")}
       </p>
       <div className="mt-6 flex flex-wrap items-center gap-2.5">
-        <a className="file-action file-action-primary" href={file.download} download={file.name}>
+        <a className="file-action file-action-primary" href={media ? file.download + "?download" : file.download} download={file.name}>
           <svg
             aria-hidden="true"
             width="16"
@@ -172,7 +185,7 @@ export function FilePage({ id }: { id: string }) {
           {t("Download")}
         </a>
         <CopyButton label="Copy direct link" value={file.download} />
-        {format && <CopyButton label="Copy page link" value={window.location.origin + "/" + file.id} />}
+        {(format || media) && <CopyButton label="Copy page link" value={window.location.origin + "/" + file.id} />}
         <CopyButton label="Copy receiver prompt" value={receiverPrompt([file], lang)} />
         {file.expires_at && left > 0 && (
           <button

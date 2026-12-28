@@ -1,3 +1,4 @@
+import { mediaType } from "../src/lib/media";
 import { isLocale, splitLocalePath } from "../src/lib/locale";
 import { textFormat, PREVIEW_BYTES } from "../src/lib/text";
 import { senderPrompt } from "../src/lib/transfer";
@@ -11,6 +12,7 @@ import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES, MAX_FILES } from "../src/lib/limits"
 import { anonymousName, safeName } from "../src/lib/name";
 import type { AppEnv, FileRow } from "./env";
 import {
+  byteRange,
   bodyWithLength,
   isCli,
   clientIp,
@@ -279,20 +281,39 @@ app.on("GET", [
   if (slug && "seconds" in limit && limit.seconds > 0 && Date.now() >= row.created_at + limit.seconds * 1000) {
     return error("This download link has expired.", 410);
   }
-  const object = await c.env.BUCKET.get(row.object_key ?? `files/${row.id}`);
+  const media = mediaType(row.name, row.content_type);
+  const download = c.req.query("download") !== undefined;
+  const head = c.req.method === "HEAD";
+  if (media && !download && !head && c.req.header("Sec-Fetch-Dest") === "document") {
+    return new Response(null, { status: 302, headers: {
+      Location: "/" + row.id, "Cache-Control": "no-store", Vary: "Sec-Fetch-Dest",
+    } });
+  }
+
+  const range = media && !head && !c.req.header("If-Range")
+    ? byteRange(c.req.header("Range"), row.size) : undefined;
+  if (range === null) {
+    return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${row.size}` } });
+  }
+  const key = row.object_key ?? `files/${row.id}`;
+  const object = head ? await c.env.BUCKET.head(key) : await c.env.BUCKET.get(key, { range });
   if (!object) return error("That file is already gone.", 404);
-  c.executionCtx.waitUntil(
-    c.env.DB.prepare("UPDATE files SET downloads = downloads + 1 WHERE id = ?").bind(row.id).run(),
-  );
+  if (!head && !range?.offset && c.req.header("Sec-Fetch-Dest") !== "audio" && c.req.header("Sec-Fetch-Dest") !== "video") {
+    c.executionCtx.waitUntil(
+      c.env.DB.prepare("UPDATE files SET downloads = downloads + 1 WHERE id = ?").bind(row.id).run(),
+    );
+  }
   const headers = new Headers();
   object.writeHttpMetadata(headers);
-  headers.set("content-type", row.content_type);
-  headers.set("content-disposition", contentDisposition(row.name, row.content_type));
-  headers.set("content-length", String(object.size));
+  headers.set("content-type", media ?? row.content_type);
+  headers.set("content-disposition", contentDisposition(row.name, download ? "application/octet-stream" : media ?? row.content_type));
+  headers.set("content-length", String(range?.length ?? object.size));
+  if (media) headers.set("accept-ranges", "bytes");
+  if (range) headers.set("content-range", `bytes ${range.offset}-${range.offset + range.length - 1}/${object.size}`);
   headers.set("cache-control", "private, no-store");
   headers.set("content-security-policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'");
   headers.set("x-content-type-options", "nosniff");
-  return new Response(object.body, { headers });
+  return new Response("body" in object ? object.body as ReadableStream : null, { status: range ? 206 : 200, headers });
 });
 
 registerMultipart(app, stored);

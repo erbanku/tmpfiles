@@ -128,3 +128,12 @@ export async function bodyWithLength(
 export function isCli(request: Request): boolean {
   return /^(curl|wget|httpie|aria2)/i.test(request.headers.get("user-agent") ?? "");
 }
+
+// Ignore unsupported range units and multipart requests, reject unsatisfiable ranges.
+export function byteRange(header: string | undefined, size: number) {
+  const match = header?.match(/^bytes=(\d*)-(\d*)$/i);
+  if (!match || (!match[1] && !match[2])) return undefined;
+  const offset = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  return offset > end ? null : { offset, length: end - offset + 1 };
+}

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { fileUrls } from "../../worker/http";
+import { mediaType } from "./media";
+import { byteRange, fileUrls } from "../../worker/http";
 import { utcSecond } from "../../worker/lifetime";
 import { anonymousName } from "./name";
 
@@ -24,4 +25,21 @@ it("groups files strictly over 500 MB under the large storage prefix", () => {
   expect(objectKey("1234", "demo.bin", date, "web", 500_000_000)).toBe("2026/12/26/1234_demo.bin");
   expect(objectKey("1234", "demo.bin", date, "web", 500_000_001)).toBe("large/2026/12/26/1234_demo.bin");
   expect(objectKey("1234", "demo.bin", date, "sharex", 500_000_001)).toBe("large/ShareX/2026/12/26/1234_demo.bin");
+});
+
+it("supports bounded, open and suffix ranges for playback", () => {
+  expect(byteRange("bytes=0-1", 10)).toEqual({ offset: 0, length: 2 });
+  expect(byteRange("bytes=6-", 10)).toEqual({ offset: 6, length: 4 });
+  expect(byteRange("bytes=-3", 10)).toEqual({ offset: 7, length: 3 });
+  expect(byteRange("bytes=8-30", 10)).toEqual({ offset: 8, length: 2 });
+  expect(byteRange("bytes=10-", 10)).toBeNull();
+  expect(byteRange("bytes=-0", 10)).toBeNull();
+  expect(byteRange("bytes=0-1,4-5", 10)).toBeUndefined();
+});
+
+it("recognizes media from upload metadata or stored filenames", () => {
+  expect(mediaType("clip.MP4", "application/octet-stream")).toBe("video/mp4");
+  expect(mediaType("song.mp3", "")).toBe("audio/mpeg");
+  expect(mediaType("recording.webm", "audio/webm")).toBe("audio/webm");
+  expect(mediaType("note.txt", "text/plain")).toBeUndefined();
 });
