@@ -148,10 +148,10 @@ export function FilePage({ id }: { id: string }) {
         failed ? (
           <p className="my-4 text-muted">{t("Preview unavailable. Download the original file to view it.")}</p>
         ) : media.startsWith("audio/") ? (
-          <audio className="mt-5 w-full" controls preload="metadata" src={file.download} onError={() => setFailed(true)} />
+          <audio className="mt-5 w-full" controls preload="metadata" src={file.download + "?preview"} onError={() => setFailed(true)} />
         ) : (
           <video className="mt-5 max-h-[60vh] w-full rounded-xl bg-black" controls playsInline preload="metadata"
-            src={file.download} onError={() => setFailed(true)} />
+            src={file.download + "?preview"} onError={() => setFailed(true)} />
         )
       )}
       {format &&
@@ -168,7 +168,7 @@ export function FilePage({ id }: { id: string }) {
         {file.expires_at ? t("Deletes {time}", { time: formatWhen(expires, lang) }) : t("Never expires")}
       </p>
       <div className="mt-6 flex flex-wrap items-center gap-2.5">
-        <a className="file-action file-action-primary" href={media ? file.download + "?download" : file.download} download={file.name}>
+        <a className="file-action file-action-primary" href={file.download} download={file.name}>
           <svg
             aria-hidden="true"
             width="16"

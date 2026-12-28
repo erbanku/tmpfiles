@@ -282,14 +282,9 @@ app.on("GET", [
     return error("This download link has expired.", 410);
   }
   const media = mediaType(row.name, row.content_type);
-  const download = c.req.query("download") !== undefined;
+  const preview = media && c.req.query("preview") !== undefined;
+  const download = c.req.query("download") !== undefined || (media && !preview);
   const head = c.req.method === "HEAD";
-  if (media && !download && !head && c.req.header("Sec-Fetch-Dest") === "document") {
-    return new Response(null, { status: 302, headers: {
-      Location: "/" + row.id, "Cache-Control": "no-store", Vary: "Sec-Fetch-Dest",
-    } });
-  }
-
   const range = media && !head && !c.req.header("If-Range")
     ? byteRange(c.req.header("Range"), row.size) : undefined;
   if (range === null) {
@@ -298,7 +293,7 @@ app.on("GET", [
   const key = row.object_key ?? `files/${row.id}`;
   const object = head ? await c.env.BUCKET.head(key) : await c.env.BUCKET.get(key, { range });
   if (!object) return error("That file is already gone.", 404);
-  if (!head && !range?.offset && c.req.header("Sec-Fetch-Dest") !== "audio" && c.req.header("Sec-Fetch-Dest") !== "video") {
+  if (!head && !range?.offset && !preview) {
     c.executionCtx.waitUntil(
       c.env.DB.prepare("UPDATE files SET downloads = downloads + 1 WHERE id = ?").bind(row.id).run(),
     );
