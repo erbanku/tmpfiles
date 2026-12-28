@@ -1,5 +1,5 @@
 import { MAX_BYTES } from "../src/lib/limits";
-import { asciiFilename } from "../src/lib/name";
+import { asciiFilename, fileExtension } from "../src/lib/name";
 import type { FileRow } from "./env";
 
 export function originOf(request: Request): string {
@@ -10,7 +10,7 @@ export function fileUrls(origin: string, row: Pick<FileRow, "id" | "name">, dele
   const download = `${origin}/d/${row.id}`;
   return {
     url: `${origin}/${row.id}`,
-    download,
+    download: download + fileExtension(row.name),
     short_download: download,
     delete_url: deleteToken ? `${origin}/api/v1/files/${row.id}?token=${encodeURIComponent(deleteToken)}` : undefined,
   };

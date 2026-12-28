@@ -10,3 +10,9 @@ describe("safeName", () => {
     expect(safeName("...")).toBe("file");
   });
 });
+
+it("truncates only the stem of long filenames", () => {
+  for (const suffix of [".MP4", ".tar.gz", ".mobileprovision"]) {
+    expect(safeName("a".repeat(200) + suffix)).toBe("a".repeat(180 - suffix.length) + suffix);
+  }
+});

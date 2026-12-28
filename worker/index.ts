@@ -9,7 +9,7 @@ import { cors } from "hono/cors";
 import { formatDuration, parseExpire } from "../src/lib/expire";
 import { curlDownloadCommand, formatBytes } from "../src/lib/format";
 import { DEFAULT_EXPIRE_SECONDS, MAX_BYTES, MAX_FILES } from "../src/lib/limits";
-import { anonymousName, safeName } from "../src/lib/name";
+import { anonymousName, fileExtension, safeName } from "../src/lib/name";
 import type { AppEnv, FileRow } from "./env";
 import {
   byteRange,
@@ -266,6 +266,9 @@ app.on("GET", [
   }
   const { date, time, name } = c.req.param();
   let id = c.req.param("id");
+  const dot = c.req.path.startsWith("/d/") && !name ? id.indexOf(".") : -1;
+  const extension = dot > 0 ? id.slice(dot) : "";
+  if (extension) id = id.slice(0, dot);
   if (date && time) {
     const stamp = utcSecond(date, time);
     if (stamp === null) return error("Invalid UTC timestamp.", 404);
@@ -277,6 +280,7 @@ app.on("GET", [
   }
   const row = await liveFile(c.env, id);
   if (row instanceof Response) return row;
+  if (extension && extension !== fileExtension(row.name)) return error("File not found.", 404);
   if (date && name !== row.name) return error("File not found.", 404);
   if (slug && "seconds" in limit && limit.seconds > 0 && Date.now() >= row.created_at + limit.seconds * 1000) {
     return error("This download link has expired.", 410);

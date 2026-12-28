@@ -1,10 +1,18 @@
+export function fileExtension(name: string): string {
+  const match = /\.(?:tar\.(?:gz|bz2|xz|zst|lz4|lzma)|[a-z0-9][a-z0-9_-]{0,63})$/i.exec(name);
+  return match && match.index > 0 ? match[0] : "";
+}
+
 export function safeName(input: string | undefined): string {
   const base = (input ?? "file").split(/[/\\]/).pop() ?? "file";
   const cleaned = base
     .replace(/[^\w.\- ()[\]]+/g, "_")
     .replace(/^\.+/, "")
-    .slice(0, 180)
     .trim();
+  if (cleaned.length > 180) {
+    const extension = fileExtension(cleaned);
+    return cleaned.slice(0, 180 - extension.length).trimEnd() + extension;
+  }
   return cleaned || "file";
 }
 
@@ -14,7 +22,7 @@ export function asciiFilename(name: string): string {
 }
 
 export async function anonymousName(name: string) {
-  const extension = name.match(/^[\s\S]+(\.[a-z0-9]{1,12})$/i)?.[1] ?? "";
+  const extension = fileExtension(safeName(name));
   const digest = await crypto.subtle.digest("SHA-256", crypto.getRandomValues(new Uint8Array(32)));
   return Array.from(new Uint8Array(digest, 0, 8), byte => byte.toString(16).padStart(2, "0")).join("") + extension;
 }

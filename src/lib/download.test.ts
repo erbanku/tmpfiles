@@ -8,12 +8,17 @@ import { objectKey, randomId } from "../../worker/store";
 it("keeps random links independent of storage and lifetime", () => {
   const id = randomId();
   expect(id).toMatch(/^[0-9a-f]{16}$/);
-  expect(fileUrls("", {id,name:"a.pdf"}).download).toBe("/d/"+id);
+  expect(fileUrls("", { id, name: "a.pdf" })).toMatchObject({
+    download: `/d/${id}.pdf`,
+    short_download: `/d/${id}`,
+  });
+  expect(fileUrls("", { id, name: "README" }).download).toBe(`/d/${id}`);
   expect(objectKey(id,"a.pdf",1798267481664)).toBe("2026/12/26/"+id+"_a.pdf");
   expect(utcSecond("20261226", "064441")).toBe(1798267481);
   expect(utcSecond("20260230", "121212")).toBeNull();
 });
 it("anonymizes names independently without changing extensions", async () => {
+  expect(await anonymousName("private.tar.GZ")).toMatch(/^[a-f0-9]{16}\.tar\.GZ$/);
   const first = await anonymousName("confidential.plan.PDF");
   expect(first).toMatch(/^[a-f0-9]{16}\.PDF$/);
   expect(await anonymousName("confidential.plan.PDF")).not.toBe(first);
